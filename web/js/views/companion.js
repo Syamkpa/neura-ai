@@ -60,6 +60,7 @@ export async function render({ params, store, navigate, onLeave }) {
   const loop = new VoiceLoop({
     context: "companion",
     getPrefs: () => store.me.prefs,
+    getFeatures: () => store.me.features ?? {},
     silenceMs: 850,
     respond: async ({ text, mode, signal, onDelta }) => {
       transcript.querySelector(".empty")?.remove();
@@ -109,6 +110,7 @@ export async function render({ params, store, navigate, onLeave }) {
   });
   loop.addEventListener("heard", (e) => (caption.textContent = `“${e.detail.text}”`));
   loop.addEventListener("error", (e) => toast(e.detail, "bad"));
+  loop.addEventListener("notice", (e) => toast(e.detail));
 
   const onOnline = () => {
     conn.className = navigator.onLine ? "conn" : "conn off";
@@ -139,7 +141,7 @@ export async function render({ params, store, navigate, onLeave }) {
     muteBtn.setAttribute("aria-pressed", String(micMuted));
   } }, icon("mic"));
   const voiceReady = !!store.me.integrations.elevenlabs;
-  let voiceOut = voiceReady && prefs.voiceReplies !== false;
+  let voiceOut = voiceReady;
   loop.setVoiceOut(voiceOut);
   const voiceBtn = h("button", { class: "btn icon-btn", "aria-label": "Voice replies", "aria-pressed": String(voiceOut), onclick: () => {
     voiceOut = !voiceOut;

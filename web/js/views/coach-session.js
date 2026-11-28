@@ -64,6 +64,7 @@ export async function render({ params, store, navigate, onLeave }) {
   const loop = new VoiceLoop({
     context: "coach",
     getPrefs: () => store.me.prefs,
+    getFeatures: () => store.me.features ?? {},
     silenceMs: 1500, // learners pause to think; don't cut them off
     respond: async ({ text, mode, speech, silent, signal, onDelta }) => {
       if (!silent && text) addMessage("user", text);
@@ -128,6 +129,7 @@ export async function render({ params, store, navigate, onLeave }) {
   });
   loop.addEventListener("heard", (e) => (caption.textContent = `“${e.detail.text}”`));
   loop.addEventListener("error", (e) => toast(e.detail, "bad"));
+  loop.addEventListener("notice", (e) => toast(e.detail));
 
   const micBtn = h("button", { class: "mic-main", "aria-label": "Start voice", onclick: async () => {
     if (loop.handsFree) return loop.stopHandsFree();
@@ -146,7 +148,7 @@ export async function render({ params, store, navigate, onLeave }) {
     muteBtn.classList.toggle("off", micMuted);
   } }, icon("mic"));
   const voiceReady = !!store.me.integrations.elevenlabs;
-  let voiceOut = voiceReady && prefs.voiceReplies !== false;
+  let voiceOut = voiceReady;
   loop.setVoiceOut(voiceOut);
   const voiceBtn = h("button", { class: "btn icon-btn", "aria-label": "Coach voice on or off", onclick: () => {
     voiceOut = !voiceOut;
