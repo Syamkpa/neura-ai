@@ -61,7 +61,8 @@ async function overview() {
 }
 
 async function users({ isSuper }) {
-  const list = await api("/api/admin/users");
+  const [list, config] = await Promise.all([api("/api/admin/users"), isSuper ? api("/api/admin/config") : null]);
+  const editor = h("div", {});
   const email = h("input", { type: "email", placeholder: "name@gmail.com", required: true });
   const name = h("input", { type: "text", placeholder: "Full name" });
   const role = h("select", {}, h("option", { value: "user" }, "Authorised user"), isSuper ? h("option", { value: "admin" }, "Administrator") : null);
@@ -88,11 +89,28 @@ async function users({ isSuper }) {
       toast(e.message, "bad");
     }
   };
-  const limitInput = (u, key, col, label) => h("label", { class: "field" }, label, h("input", { type: "number", min: 0, value: u[col] ?? "", placeholder: "default", onchange: (e) => patch(u.id, { [key]: e.target.value === "" ? null : Number(e.target.value) }, "Limit saved") }));
+  const openLimits = (u) => {
+    clear(editor).append(limitEditor(u, config.config.limits, async (changes) => {
+      try {
+        await api(`/api/admin/users/${u.id}`, { method: "PATCH", body: changes });
+        toast(`Limits saved for ${u.name || u.email}`, "good");
+        location.hash = "#/admin/users";
+        window.dispatchEvent(new HashChangeEvent("hashchange"));
+      } catch (e) {
+        toast(e.message, "bad");
+      }
+    }, () => clear(editor)));
+    editor.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+  const hasCustom = (u) => [u.limit_messages, u.limit_voice_chars, u.limit_stt_seconds, u.limit_coach_sessions, u.limit_monthly_usd].some((v) => v != null);
 
   const rows = list.map((u) => {
     const status = h("select", { "aria-label": `Status for ${u.email}`, disabled: u.role === "super_admin", onchange: (e) => patch(u.id, { status: e.target.value }, e.target.value === "active" ? "Access granted" : `Account ${e.target.value} — signed out everywhere`) }, ["active", "pending", "suspended", "deactivated"].map((s) => h("option", { value: s, selected: u.status === s }, s)));
-    const limits = !isSuper ? h("span", { class: "small muted" }, "Set by Super Admin") : h("details", {}, h("summary", { class: "small" }, "Limits"), h("div", { class: "grid-2", style: { marginTop: "8px" } }, limitInput(u, "limitMessages", "limit_messages", "AI messages / day"), limitInput(u, "limitVoiceChars", "limit_voice_chars", "Voice characters / day"), limitInput(u, "limitSttSeconds", "limit_stt_seconds", "Listening seconds / day"), limitInput(u, "limitCoachSessions", "limit_coach_sessions", "Coach sessions / day")));
+    const limits = !isSuper
+      ? h("span", { class: "small muted" }, "Set by Super Admin")
+      : h("div", { class: "stack", style: { gap: "6px", alignItems: "flex-start" } },
+          h("button", { class: "btn small", onclick: () => openLimits(u) }, "Edit limits"),
+          hasCustom(u) ? h("span", { class: "badge accent", style: { whiteSpace: "nowrap" } }, "Custom limits") : h("span", { class: "tiny" }, "Using defaults"));
     return h("tr", {},
       h("td", {}, h("div", {}, h("b", {}, u.name || "—")), h("div", { class: "tiny" }, u.email), u.status === "pending" ? h("span", { class: "badge warn" }, "Requested access") : null),
       h("td", {}, u.role === "super_admin" ? "Super Admin" : isSuper ? h("select", { onchange: (e) => patch(u.id, { role: e.target.value }) }, h("option", { value: "user", selected: u.role === "user" }, "User"), h("option", { value: "admin", selected: u.role === "admin" }, "Admin")) : u.role),
@@ -105,9 +123,61 @@ async function users({ isSuper }) {
   });
   return [
     add,
+    editor,
     h("section", { class: "panel" }, h("h3", {}, `Users (${list.length})`), h("div", { class: "table-wrap" }, h("table", { class: "data" }, h("thead", {}, h("tr", {}, h("th", {}, "User"), h("th", {}, "Role"), h("th", {}, "Status"), h("th", {}, "Access"), h("th", {}, "Last sign-in"), h("th", { class: "num" }, "Usage"), h("th", {}, ""))), h("tbody", {}, rows)))),
     h("p", { class: "tiny" }, "Suspending or deactivating a user signs them out immediately on every device."),
   ];
+}
+
+/** Per-user limit editor: empty box = use the app default. Listening is entered in minutes. */
+function limitEditor(u, d, onSave, onClose) {
+  const charsPerMin = 900; // roughly how many characters Neura speaks per minute
+  const mins = (chars) => Math.max(1, Math.round(chars / charsPerMin));
+  const rows = [
+    { key: "limitMessages", label: "AI messages per day", value: u.limit_messages, def: d.messagesPerDay, used: u.messages_today, unit: "" },
+    { key: "limitVoiceChars", label: "Neura speaking per day (characters)", value: u.limit_voice_chars, def: d.voiceCharsPerDay, used: u.voice_chars_today, unit: "chars", hint: (v) => `about ${mins(v)} minutes of speaking` },
+    { key: "limitSttSeconds", label: "Listening per day (minutes)", value: u.limit_stt_seconds == null ? null : Math.round(u.limit_stt_seconds / 60), def: Math.round(d.sttSecondsPerDay / 60), used: Math.round((u.stt_seconds_today ?? 0) / 60), unit: "min", toApi: (v) => v * 60 },
+    { key: "limitCoachSessions", label: "Coaching sessions per day", value: u.limit_coach_sessions, def: d.coachSessionsPerDay, used: u.coach_sessions_today, unit: "" },
+    { key: "limitMonthlyUsd", label: "Personal monthly allowance (USD)", value: u.limit_monthly_usd, def: null, used: u.cost_month, unit: "usd", step: "0.5" },
+  ];
+  const inputs = rows.map((r) => {
+    const hint = h("span", { class: "hint" });
+    const input = h("input", { type: "number", min: 0, step: r.step ?? "1", value: r.value ?? "", placeholder: r.def == null ? "No personal cap" : `Default: ${fmtNum(r.def)}` });
+    const used = r.unit === "usd" ? `${fmtMoney(r.used ?? 0)} spent this month` : `${fmtNum(r.used ?? 0)}${r.unit === "min" ? " min" : r.unit === "chars" ? " chars" : ""} used today`;
+    const refresh = () => {
+      const v = input.value === "" ? r.def : Number(input.value);
+      const parts = [used];
+      if (r.hint && v != null) parts.push(r.hint(v));
+      if (input.value === "") parts.push(r.def == null ? "only the app's monthly budget applies" : "using the default");
+      hint.textContent = parts.join(" · ");
+    };
+    input.addEventListener("input", refresh);
+    refresh();
+    return { r, input, el: h("label", { class: "field" }, r.label, input, hint) };
+  });
+  const collect = () => {
+    const out = {};
+    for (const { r, input } of inputs) {
+      if (input.value === "") out[r.key] = null;
+      else {
+        const n = Number(input.value);
+        if (!(n >= 0)) throw new Error(`${r.label}: enter 0 or more, or leave it empty for the default.`);
+        out[r.key] = r.toApi ? r.toApi(n) : n;
+      }
+    }
+    return out;
+  };
+  return h("section", { class: "panel stack", style: { borderColor: "var(--accent)" } },
+    h("div", { class: "row", style: { justifyContent: "space-between", alignItems: "baseline" } },
+      h("h3", { style: { margin: 0 } }, `Limits for ${u.name || u.email}`),
+      h("span", { class: "tiny" }, u.email)),
+    h("p", { class: "small muted", style: { margin: 0 } }, "Leave a box empty to use the default. Set 0 to block that feature for this person. Changes apply to their next message."),
+    h("div", { class: "grid-3" }, inputs.map((i) => i.el)),
+    h("div", { class: "row" },
+      h("button", { class: "btn primary", onclick: () => { try { onSave(collect()); } catch (e) { toast(e.message, "bad"); } } }, "Save limits"),
+      h("button", { class: "btn", onclick: () => { for (const i of inputs) { i.input.value = ""; i.input.dispatchEvent(new Event("input")); } } }, "Reset to defaults"),
+      h("button", { class: "btn ghost", onclick: onClose }, "Cancel")),
+  );
 }
 
 async function usage() {
