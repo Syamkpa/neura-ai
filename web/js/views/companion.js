@@ -126,6 +126,7 @@ export async function render({ params, store, navigate, onLeave }) {
   const micBtn = h("button", { class: "mic-main", "aria-label": "Start hands-free conversation", onclick: async () => {
     if (loop.handsFree) return loop.stopHandsFree();
     if (!store.me.integrations.elevenlabs) return toast("Voice isn't configured yet — please type for now.", "bad");
+    if (!voiceOut) setSpeaker(true, { announce: false }); // talking by voice turns Neura's voice on
     try {
       await loop.startHandsFree();
     } catch (err) {
@@ -140,16 +141,23 @@ export async function render({ params, store, navigate, onLeave }) {
     muteBtn.classList.toggle("off", micMuted);
     muteBtn.setAttribute("aria-pressed", String(micMuted));
   } }, icon("mic"));
+  // Speaker button: on = Neura speaks its replies (to typed or spoken questions); off = text only. Remembered in Settings.
   const voiceReady = !!store.me.integrations.elevenlabs;
-  let voiceOut = voiceReady;
+  let voiceOut = voiceReady && store.me.prefs.voiceReplies !== false;
   loop.setVoiceOut(voiceOut);
-  const voiceBtn = h("button", { class: "btn icon-btn", "aria-label": "Voice replies", "aria-pressed": String(voiceOut), onclick: () => {
-    voiceOut = !voiceOut;
+  const setSpeaker = (on, { announce = true } = {}) => {
+    voiceOut = on && voiceReady;
     loop.setVoiceOut(voiceOut);
     voiceBtn.replaceChildren(icon(voiceOut ? "speaker" : "speakerOff"));
     voiceBtn.classList.toggle("off", !voiceOut);
     voiceBtn.setAttribute("aria-pressed", String(voiceOut));
-    toast(voiceOut ? "Voice replies on" : "Voice replies off — replies will be text only");
+    store.me.prefs.voiceReplies = voiceOut;
+    api("/api/me/prefs", { method: "PUT", body: { voiceReplies: voiceOut } }).catch(() => {});
+    if (announce) toast(voiceOut ? "Voice replies on" : "Voice replies off — replies will be text only");
+  };
+  const voiceBtn = h("button", { class: `btn icon-btn${voiceOut ? "" : " off"}`, "aria-label": "Voice replies", "aria-pressed": String(voiceOut), onclick: () => {
+    if (!voiceReady) return toast("Voice isn't configured yet — replies are text only.", "bad");
+    setSpeaker(!voiceOut);
   } }, icon(voiceOut ? "speaker" : "speakerOff"));
   const endBtn = h("button", { class: "btn small", onclick: () => {
     loop.stopHandsFree();

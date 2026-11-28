@@ -134,6 +134,7 @@ export async function render({ params, store, navigate, onLeave }) {
   const micBtn = h("button", { class: "mic-main", "aria-label": "Start voice", onclick: async () => {
     if (loop.handsFree) return loop.stopHandsFree();
     if (!store.me.integrations.elevenlabs) return toast("Voice isn't configured yet — please type for now.", "bad");
+    if (!voiceOut) voiceBtn.click(); // talking by voice turns the coach's voice on
     try {
       await loop.startHandsFree();
     } catch (err) {
@@ -155,6 +156,7 @@ export async function render({ params, store, navigate, onLeave }) {
     loop.setVoiceOut(voiceOut);
     voiceBtn.replaceChildren(icon(voiceOut ? "speaker" : "speakerOff"));
     voiceBtn.classList.toggle("off", !voiceOut);
+    toast(voiceOut ? "Coach voice on" : "Coach voice off — text only");
   } }, icon(voiceOut ? "speaker" : "speakerOff"));
 
   async function complete() {
