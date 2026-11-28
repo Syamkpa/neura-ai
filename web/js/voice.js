@@ -52,7 +52,7 @@ function downsample(chunks, fromRate) {
 
 /** Microphone + voice activity detection. Emits: level, speechstart, utterance {blob, durationMs}, bargein, error. */
 export class VoiceEngine extends EventTarget {
-  constructor({ silenceMs = 900, maxUtteranceMs = 90000, minSpeechMs = 350 } = {}) {
+  constructor({ silenceMs = 900, maxUtteranceMs = 90000, minSpeechMs = 600 } = {}) {
     super();
     this.silenceMs = silenceMs;
     this.maxUtteranceMs = maxUtteranceMs;
@@ -265,11 +265,18 @@ export class Speaker extends EventTarget {
     const t = text.trim();
     if (!t || !/[\p{L}\p{N}]/u.test(t)) return;
     const gen = this.generation;
-    const item = { text: t, gen, blob: this.#fetch(t, lang ?? detectScriptLang(t)) };
+    const item = { text: t, gen, lang: lang ?? detectScriptLang(t), blob: null };
     this.queue.push(item);
+    this.#prefetch();
     this.spoken.push(t);
     if (this.spoken.length > 6) this.spoken.shift();
     if (!this.playing) this.#next();
+  }
+
+  /** Credit saver: request audio only for the next sentence in line, never the whole reply up front. */
+  #prefetch() {
+    const next = this.queue[0];
+    if (next && !next.blob) next.blob = this.#fetch(next.text, next.lang);
   }
 
   async #fetch(text, lang) {
@@ -292,6 +299,8 @@ export class Speaker extends EventTarget {
       this.dispatchEvent(new Event("start"));
     }
     try {
+      if (!item.blob) item.blob = this.#fetch(item.text, item.lang);
+      this.#prefetch(); // fetch the following sentence while this one plays
       const blob = await item.blob;
       if (item.gen !== this.generation) return this.#next();
       const url = URL.createObjectURL(blob);
@@ -404,22 +413,39 @@ export async function transcribe(blob, durationMs, context, language = "auto") {
  * `respond({ text, speech, mode, signal, onDelta })` must stream the assistant reply.
  */
 export class VoiceLoop extends EventTarget {
-  constructor({ context, respond, getPrefs, silenceMs }) {
+  constructor({ context, respond, getPrefs, getFeatures, silenceMs }) {
     super();
     this.context = context;
     this.respond = respond;
     this.getPrefs = getPrefs;
+    this.getFeatures = getFeatures;
     this.engine = new VoiceEngine({ silenceMs });
     this.speaker = new Speaker({ context });
     this.state = "idle";
     this.handsFree = false;
     this.voiceOut = true;
     this.lang = null;
+    this.idleMs = 120000; // hands-free switches itself off after 2 minutes without speech
     this.engine.addEventListener("utterance", (e) => this.#onUtterance(e.detail));
-    this.engine.addEventListener("speechstart", () => this.#set("hearing"));
+    this.engine.addEventListener("speechstart", () => {
+      this.#armIdle();
+      this.#set("hearing");
+    });
     this.engine.addEventListener("bargein", () => this.interrupt());
     this.speaker.addEventListener("idle", () => this.#afterSpeaking());
     this.speaker.addEventListener("error", (e) => this.dispatchEvent(new CustomEvent("error", { detail: e.detail })));
+  }
+
+  /** Stops listening after a quiet spell so background noise can't keep triggering paid transcription. */
+  #armIdle() {
+    clearTimeout(this.idleTimer);
+    if (!this.handsFree) return;
+    this.idleTimer = setTimeout(() => {
+      if (this.handsFree && this.state === "listening") {
+        this.stopHandsFree();
+        this.dispatchEvent(new CustomEvent("notice", { detail: "Microphone turned off after 2 minutes of silence to save credits. Tap the mic to continue." }));
+      }
+    }, this.idleMs);
   }
 
   #set(state, sub = "") {
@@ -432,6 +458,7 @@ export class VoiceLoop extends EventTarget {
     this.speaker.attachAnalyser(this.engine.ctx);
     this.engine.bargeIn = this.getPrefs().bargeIn !== false;
     this.handsFree = true;
+    this.#armIdle();
     if (this.state === "idle") {
       this.engine.listen();
       this.#set("listening");
@@ -439,6 +466,7 @@ export class VoiceLoop extends EventTarget {
   }
 
   stopHandsFree() {
+    clearTimeout(this.idleTimer);
     this.handsFree = false;
     this.interrupt();
     this.engine.close();
@@ -470,6 +498,11 @@ export class VoiceLoop extends EventTarget {
     this.engine.pause();
     this.#set("transcribing", "Understanding what you said…");
     try {
+      if (durationMs < 700) {
+        // Too short to be a real sentence — skip the paid transcription.
+        this.#resume();
+        return;
+      }
       const stt = await transcribe(blob, durationMs, this.context, this.getPrefs().language ?? "auto");
       if (!stt.text || this.speaker.isEcho(stt.text)) {
         this.#resume();
@@ -492,7 +525,21 @@ export class VoiceLoop extends EventTarget {
     const ctrl = new AbortController();
     this.abort = ctrl;
     const chunker = new SentenceChunker();
-    const speak = this.voiceOut && (mode === "voice" || this.handsFree || this.getPrefs().voiceReplies);
+    // Credit saver: speak only when the person is talking by voice (or has asked for typed replies to be spoken).
+    const speak = this.voiceOut && (mode === "voice" || this.handsFree || this.getPrefs().voiceReplies === true);
+    const maxChars = Number(this.getFeatures?.().maxSpokenPerReply) || 600;
+    let spokenChars = 0;
+    let capped = false;
+    const say = (sentence) => {
+      if (capped) return;
+      if (spokenChars + sentence.length > maxChars && spokenChars > 0) {
+        capped = true;
+        this.dispatchEvent(new CustomEvent("notice", { detail: "The rest of this reply is in the transcript (voice is kept short to save credits)." }));
+        return;
+      }
+      spokenChars += sentence.length;
+      this.speaker.enqueue(sentence, this.lang && this.lang !== "en" ? this.lang : undefined);
+    };
     if (this.handsFree) this.engine.guard();
     this.#set("thinking", "Thinking…");
     let started = false;
@@ -509,10 +556,10 @@ export class VoiceLoop extends EventTarget {
             started = true;
             this.#set(speak ? "speaking" : "replying");
           }
-          if (speak) for (const sentence of chunker.push(t)) this.speaker.enqueue(sentence, this.lang && this.lang !== "en" ? this.lang : undefined);
+          if (speak) for (const sentence of chunker.push(t)) say(sentence);
         },
       });
-      if (speak && !ctrl.signal.aborted) for (const sentence of chunker.flush()) this.speaker.enqueue(sentence, this.lang && this.lang !== "en" ? this.lang : undefined);
+      if (speak && !ctrl.signal.aborted) for (const sentence of chunker.flush()) say(sentence);
     } catch (err) {
       if (err.name !== "AbortError") this.dispatchEvent(new CustomEvent("error", { detail: err.message }));
     }
@@ -527,6 +574,7 @@ export class VoiceLoop extends EventTarget {
 
   #resume() {
     if (this.handsFree && this.getPrefs().autoListen !== false) {
+      this.#armIdle();
       this.engine.listen();
       this.#set("listening");
     } else {
