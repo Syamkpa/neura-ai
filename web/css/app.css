@@ -179,6 +179,7 @@ textarea { resize: vertical; min-height: 90px; line-height: 1.5; }
 .notice { padding: 12px 14px; border-radius: var(--radius); background: var(--panel-2); border: 1px solid var(--line); color: var(--text-2); font-size: 0.92rem; }
 .notice.warn { border-color: color-mix(in srgb, var(--warn) 45%, transparent); }
 .notice.bad { border-color: color-mix(in srgb, var(--bad) 45%, transparent); color: var(--text); }
+.notice.good { border-color: color-mix(in srgb, var(--good) 45%, transparent); }
 
 table.data { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
 table.data th, table.data td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--line-soft); vertical-align: top; }
@@ -358,4 +359,89 @@ table.data td.num, table.data th.num { text-align: right; font-variant-numeric: 
   .rail > .btn { display: none; }
   .voice-top .row { flex-wrap: nowrap; }
   .voice-top .conn { display: none; }
+}
+
+/* ───────────── Phones ───────────── */
+/* Grid children may shrink below their content width (tables scroll inside their own box instead of widening the page). */
+.page > *, .stack > *, .grid-2 > *, .grid-3 > *, .experiences > * { min-width: 0; }
+.nav .more-btn { display: none; }
+
+@media (max-width: 860px) {
+  .nav .more-btn {
+    display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 8px;
+    border: 0; background: transparent; color: var(--text-2); font: inherit; font-size: 0.68rem; font-weight: 550; cursor: pointer; border-radius: 11px;
+  }
+  .nav .more-btn svg { width: 19px; height: 19px; }
+  .nav .more-btn[aria-expanded="true"], .nav .more-btn.current { color: var(--text); background: var(--panel-2); }
+  .nav .hide-phone { display: none; }
+  .nav a, .nav .more-btn { min-width: 58px; min-height: 48px; justify-content: center; }
+}
+
+@media (max-width: 640px) {
+  .page { padding: calc(20px + env(safe-area-inset-top)) 14px 110px; }
+  .page-head { margin-bottom: 18px; }
+  .page-head h1 { font-size: 1.75rem; }
+  .panel { padding: 16px; border-radius: 18px; }
+  .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .kpi { padding: 13px; }
+  .kpi .v { font-size: 1.45rem; }
+  /* 16px stops iPhone from zooming in when a box is tapped. */
+  input, select, textarea { font-size: 16px !important; }
+  .seg { max-width: 100%; }
+  .btn { min-height: 44px; }
+  .btn.small { min-height: 40px; }
+  .toast { left: 12px; right: 12px; transform: none; text-align: center; }
+
+  /* Tables marked .cards become one card per row, each value with its label. */
+  table.data.cards thead { display: none; }
+  table.data.cards, table.data.cards tbody, table.data.cards tr, table.data.cards td { display: block; width: 100%; }
+  table.data.cards tr { border: 1px solid var(--line-soft); border-radius: 16px; padding: 12px 14px; margin-bottom: 12px; background: var(--panel); }
+  table.data.cards td { border: 0; padding: 7px 0; display: flex; justify-content: space-between; align-items: center; gap: 12px; text-align: right; }
+  table.data.cards td.who { display: block; text-align: left; padding-bottom: 10px; border-bottom: 1px solid var(--line-soft); margin-bottom: 4px; }
+  table.data.cards td[data-label]::before { content: attr(data-label); color: var(--text-3); font-size: 0.8rem; font-weight: 600; text-align: left; flex: none; }
+  table.data.cards td .row { justify-content: flex-end; }
+  table.data.cards td .stack { justify-items: end; }
+  table.data.cards td select { max-width: 60%; }
+}
+
+/* "More" sheet on phones */
+.sheet-backdrop { position: fixed; inset: 0; background: rgb(5 6 20 / 0.5); z-index: 60; display: flex; align-items: flex-end; animation: fade .18s ease-out; }
+.more-sheet {
+  width: 100%; background: var(--panel); border-top-left-radius: 24px; border-top-right-radius: 24px; border-top: 1px solid var(--line);
+  padding: 10px 14px calc(16px + env(safe-area-inset-bottom)); animation: rise .22s ease-out;
+}
+.more-sheet .grab { width: 40px; height: 5px; border-radius: 9px; background: var(--line); margin: 2px auto 10px; }
+.more-sheet .who { display: flex; gap: 12px; align-items: center; padding: 6px 8px 12px; border-bottom: 1px solid var(--line-soft); margin-bottom: 6px; }
+.more-sheet .who img { width: 38px; height: 38px; border-radius: 50%; }
+.more-sheet .who .em { font-size: 0.82rem; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; }
+.more-sheet a, .more-sheet button.item {
+  display: flex; align-items: center; gap: 14px; width: 100%; padding: 14px 10px; border-radius: 14px; min-height: 52px;
+  color: var(--text); text-decoration: none; font: inherit; font-weight: 600; background: transparent; border: 0; cursor: pointer; text-align: left;
+}
+.more-sheet a svg, .more-sheet button.item svg { width: 21px; height: 21px; color: var(--text-2); }
+.more-sheet a:active, .more-sheet button.item:active { background: var(--panel-2); }
+.more-sheet .item.danger { color: var(--bad); }
+.more-sheet .item.danger svg { color: var(--bad); }
+.more-sheet .credit { text-align: center; font-size: 0.75rem; color: var(--text-3); padding-top: 8px; }
+@keyframes rise { from { transform: translateY(30px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+
+/* Install card and iPhone steps */
+.install-card { display: flex; gap: 14px; align-items: center; }
+.install-card img { width: 52px; height: 52px; border-radius: 14px; flex: none; }
+.install-card .txt { flex: 1; min-width: 0; }
+.install-card .txt b { display: block; }
+.ios-steps { margin: 8px 0 0; padding-left: 1.2em; color: var(--text-2); }
+.ios-steps li { margin: 4px 0; }
+
+/* Installed app (opened from the home screen): keep content clear of the notch / status bar. */
+@media (display-mode: standalone) {
+  .voice-top { padding-top: max(14px, env(safe-area-inset-top)); }
+  .page:not(.full) { padding-top: calc(24px + env(safe-area-inset-top)); }
+  .login .stage { padding-top: env(safe-area-inset-top); }
+}
+@media (prefers-reduced-motion: reduce) { .sheet-backdrop, .more-sheet { animation: none; } }
+@media (max-width: 640px) {
+  table.data:not(.cards) { display: block; overflow-x: auto; }
+  table.data.cards td label.row { flex-wrap: nowrap; }
 }
