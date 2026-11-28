@@ -23,6 +23,34 @@ export async function render({ store }) {
   const voices = [[null, "Default voice"], ...store.me.voices.map((v) => [v.voiceId, `${v.name} — ${v.gender}${v.accent ? `, ${v.accent}` : ""}`])];
   const speeds = [[0.8, "Slower"], [0.9, "A little slower"], [1, "Normal"], [1.1, "A little faster"], [1.2, "Faster"]];
 
+  // My city: automatic (from the connection, follows you when you travel) or a city you choose.
+  const cityField = () => {
+    const isAuto = () => p().city == null || p().city === "auto";
+    const detected = store.me.location ? `${store.me.location.city}, ${store.me.location.country}` : "not detected yet (Manama, Bahrain is used)";
+    const status = h("span", { class: "small muted" });
+    const input = h("input", { type: "text", maxlength: 80, autocomplete: "address-level2", placeholder: "For example Kochi, India", "aria-label": "Your city", value: isAuto() ? "" : p().city,
+      onchange: (e) => e.target.value.trim() && save({ city: e.target.value.trim() }, "City saved") });
+    const refresh = () => {
+      status.textContent = isAuto() ? `Detected automatically: ${detected}. Updates when you travel.` : "Local weather and news use the city below.";
+      input.hidden = isAuto();
+    };
+    const auto = h("input", { type: "checkbox", class: "toggle", checked: isAuto(), onchange: async (e) => {
+      if (e.target.checked) await save({ city: "auto" }, "City will be detected automatically");
+      else if (input.value.trim()) await save({ city: input.value.trim() }, "City saved");
+      else {
+        store.me.prefs = { ...store.me.prefs, city: "" };
+        input.hidden = false;
+        input.focus();
+      }
+      refresh();
+    } });
+    refresh();
+    return h("div", { class: "stack", style: { gap: "8px" } },
+      h("label", { class: "switch" }, h("span", { class: "txt" }, h("b", {}, "Detect my city automatically"), h("span", {}, "For local weather and local news.")), auto),
+      status,
+      input);
+  };
+
   const memSection = (context, label) => {
     const list = h("div");
     const input = h("input", { type: "text", placeholder: `Add something for ${label} to remember`, "aria-label": `New ${label} memory` });
@@ -91,9 +119,7 @@ export async function render({ store }) {
           select("language", "Conversation language", langs, "Automatic detection handles mixed Malayalam–English and other mixes."),
           select("knowledgeLevel", "Explanation level", [["adaptive", "Adapt to me"], ["simple", "Simple"], ["standard", "Standard"], ["expert", "Expert"]]),
           select("ageGroup", "Age group", [["adult", "Adult"], ["teen", "Teenager (extra safeguards)"]]),
-          h("label", { class: "field" }, "My city",
-            h("span", { class: "hint" }, "Used for local weather and local news. Example: Manama, Bahrain or Kochi, India."),
-            h("input", { type: "text", value: p().city ?? "Manama, Bahrain", maxlength: 80, autocomplete: "address-level2", onchange: (e) => save({ city: e.target.value }, "City saved") })),
+          cityField(),
         ),
         h("section", { class: "panel stack" }, h("h2", {}, "Voice"),
           u.companionEnabled ? select("companionVoice", "Companion voice", voices) : null,
