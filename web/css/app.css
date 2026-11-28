@@ -445,3 +445,15 @@ table.data td.num, table.data th.num { text-align: right; font-variant-numeric: 
   table.data:not(.cards) { display: block; overflow-x: auto; }
   table.data.cards td label.row { flex-wrap: nowrap; }
 }
+
+/* About page */
+.about { display: grid; place-items: start center; }
+.about-card { width: min(520px, 100%); text-align: center; display: grid; gap: 10px; justify-items: center; padding: 32px 24px; }
+.about-icon { width: 84px; height: 84px; border-radius: 22px; }
+.about-card h1 { margin: 6px 0 0; font-size: 2rem; }
+.about-tag { margin: 0; color: var(--accent); font-weight: 600; }
+.about-brief { margin: 6px 0 4px; color: var(--text-2); max-width: 44ch; line-height: 1.6; }
+.about-rows { width: 100%; border-top: 1px solid var(--line-soft); margin-top: 6px; }
+.about-row { display: flex; justify-content: space-between; padding: 12px 4px; border-bottom: 1px solid var(--line-soft); }
+.about-row span { color: var(--text-3); }
+.about-card .tiny { margin: 0; }
