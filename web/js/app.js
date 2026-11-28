@@ -284,4 +284,5 @@ async function route() {
 }
 
 addEventListener("hashchange", route);
+addEventListener("neura:cut", () => toast("That answer was long and got cut short. Type or say “continue” to get the rest."));
 route();

@@ -112,6 +112,7 @@ export async function stream(path, body, handlers, signal) {
         else if (event === "delta") handlers.onDelta?.(payload.text);
         else if (event === "source") handlers.onSource?.(payload);
         else if (event === "done") handlers.onDone?.(payload);
+        else if (event === "cut") dispatchEvent(new CustomEvent("neura:cut"));
         else if (event === "error") throw new ApiError(payload.status ?? 500, payload);
       }
     }

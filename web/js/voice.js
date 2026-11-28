@@ -383,6 +383,18 @@ export class SentenceChunker {
           continue;
         }
       }
+      // Very long sentence with no full stop yet: split at a comma or space so speech starts and is never cut mid-word.
+      if (this.buf.length > 280) {
+        const head = this.buf.slice(0, 280);
+        const cut = Math.max(head.lastIndexOf(", "), head.lastIndexOf("، "));
+        const at = cut > 80 ? cut + 1 : head.lastIndexOf(" ");
+        if (at > 80) {
+          out.push(this.buf.slice(0, at));
+          this.buf = this.buf.slice(at).trimStart();
+          this.first = false;
+          continue;
+        }
+      }
       const nl = this.buf.indexOf("\n");
       if (nl > 8) {
         out.push(this.buf.slice(0, nl));
@@ -525,13 +537,16 @@ export class VoiceLoop extends EventTarget {
     const ctrl = new AbortController();
     this.abort = ctrl;
     const chunker = new SentenceChunker();
-    // Credit saver: speak only when the person is talking by voice (or has asked for typed replies to be spoken).
-    const speak = this.voiceOut && (mode === "voice" || this.handsFree || this.getPrefs().voiceReplies === true);
-    const maxChars = Number(this.getFeatures?.().maxSpokenPerReply) || 600;
+    // The speaker button decides: on = replies are spoken (typed or spoken questions), off = text only.
+    const speak = this.voiceOut;
+    const baseMax = Number(this.getFeatures?.().maxSpokenPerReply) || 600;
+    let maxChars = baseMax;
     let spokenChars = 0;
     let capped = false;
     const say = (sentence) => {
       if (capped) return;
+      // Malayalam, Tamil, Hindi and Arabic need more characters than English for the same sentence.
+      if (spokenChars === 0 && /[\u0600-\u06FF\u0900-\u097F\u0B80-\u0BFF\u0D00-\u0D7F]/.test(sentence)) maxChars = Math.round(baseMax * 1.6);
       if (spokenChars + sentence.length > maxChars && spokenChars > 0) {
         capped = true;
         this.dispatchEvent(new CustomEvent("notice", { detail: "The rest of this reply is in the transcript (voice is kept short to save credits)." }));
