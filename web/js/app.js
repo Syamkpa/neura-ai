@@ -2,6 +2,7 @@
 import { api, session, setUnauthorizedHandler, API_BASE, ApiError } from "./api.js";
 import { h, clear, icon, toast } from "./ui.js";
 import { Orb } from "./orb.js";
+import { canInstall, promptInstall } from "./pwa.js";
 
 export const store = { me: null, publicConfig: null };
 const app = document.getElementById("app");
@@ -55,9 +56,11 @@ function shell(active, content, { full = false } = {}) {
     u.coachEnabled ? link("#/coach", "coach", "Coach", "coach") : null,
     link("#/history", "history", "History", "history", "hide-sm"),
     u.coachEnabled ? link("#/progress", "progress", "My progress", "progress") : null,
-    link("#/settings", "settings", "Settings", "settings"),
+    link("#/settings", "settings", "Settings", "settings", "hide-phone"),
     link("#/profile", "profile", "Profile", "user", "hide-sm"),
     isAdmin() ? link("#/admin", "admin", "Administration", "shield", "hide-sm") : null,
+    // Phones: the bottom bar has room for 5 items, so the rest live behind "More".
+    h("button", { class: `more-btn${["history", "settings", "profile", "admin"].includes(active) ? " current" : ""}`, type: "button", "aria-haspopup": "dialog", "aria-expanded": "false", onclick: (e) => openMoreSheet(e.currentTarget) }, icon("more"), h("span", {}, "More")),
   );
   const rail = h(
     "aside",
@@ -70,6 +73,46 @@ function shell(active, content, { full = false } = {}) {
   );
   const main = h("main", { class: "main", id: "main" }, h("div", { class: full ? "page full" : "page" }, content));
   return h("div", { class: "shell" }, rail, main);
+}
+
+/** Bottom sheet for phones: History, Settings, Profile, Administration, Install app, Sign out. */
+function openMoreSheet(trigger) {
+  const u = store.me.user;
+  trigger?.setAttribute("aria-expanded", "true");
+  const close = () => {
+    backdrop.remove();
+    removeEventListener("keydown", onKey);
+    removeEventListener("hashchange", close);
+    trigger?.setAttribute("aria-expanded", "false");
+    trigger?.focus();
+  };
+  const onKey = (e) => e.key === "Escape" && close();
+  const item = (href, ic, label) => h("a", { href, onclick: close }, icon(ic), label);
+  const install = canInstall()
+    ? h("button", { class: "item", type: "button", onclick: async () => {
+        const r = await promptInstall();
+        close();
+        if (r === "ios") navigate("#/install");
+      } }, icon("install"), "Install Neura app")
+    : null;
+  const sheet = h(
+    "div",
+    { class: "more-sheet", role: "dialog", "aria-modal": "true", "aria-label": "More" },
+    h("div", { class: "grab", "aria-hidden": "true" }),
+    h("div", { class: "who" }, u.picture ? h("img", { src: u.picture, alt: "", referrerpolicy: "no-referrer" }) : null, h("div", { style: { minWidth: 0 } }, h("b", {}, u.name || "Signed in"), h("div", { class: "em" }, u.email))),
+    item("#/history", "history", "Conversation history"),
+    item("#/settings", "settings", "Settings"),
+    item("#/profile", "user", "Profile & my data"),
+    isAdmin() ? item("#/admin", "shield", "Administration") : null,
+    install,
+    h("button", { class: "item danger", type: "button", onclick: () => { close(); signOut(); } }, icon("logout"), "Sign out"),
+    h("div", { class: "credit" }, "Neura AI · Developed by SK"),
+  );
+  const backdrop = h("div", { class: "sheet-backdrop", onclick: (e) => e.target === backdrop && close() }, sheet);
+  document.body.append(backdrop);
+  addEventListener("keydown", onKey);
+  addEventListener("hashchange", close);
+  sheet.querySelector("a, button")?.focus();
 }
 
 export async function signOut() {
@@ -197,6 +240,7 @@ const ROUTES = [
   [/^#\/settings$/, () => import("./views/settings.js"), "settings"],
   [/^#\/profile$/, () => import("./views/profile.js"), "profile"],
   [/^#\/admin(?:\/(\w+))?$/, () => import("./views/admin.js"), "admin"],
+  [/^#\/install$/, () => import("./views/install.js"), "install"],
 ];
 
 async function route() {

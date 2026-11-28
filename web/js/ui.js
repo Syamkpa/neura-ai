@@ -63,6 +63,8 @@ const ICONS = {
   download: "M12 3v12M7 10l5 5 5-5M5 21h14",
   trash: "M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6",
   edit: "M12 20h9M16.5 3.5a2.1 2.1 0 1 1 3 3L7 19l-4 1 1-4z",
+  more: "M4 6h16M4 12h16M4 18h10",
+  install: "M12 3v11M7 9l5 5 5-5M5 21h14M5 17v4M19 17v4",
   print: "M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v8H6z",
 };
 
