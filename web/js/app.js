@@ -70,7 +70,7 @@ function shell(active, content, { full = false } = {}) {
     nav,
     h("div", { class: "spacer" }),
     h("button", { class: "btn ghost small", onclick: signOut, style: { justifyContent: "flex-start" } }, icon("logout"), "Sign out"),
-    h("div", { class: "credit" }, "Developed by SK"),
+    h("div", { class: "credit" }, "Developed by Syam"),
   );
   const main = h("main", { class: "main", id: "main" }, h("div", { class: full ? "page full" : "page" }, content));
   return h("div", { class: "shell" }, rail, main);
@@ -108,7 +108,7 @@ function openMoreSheet(trigger) {
     item("#/about", "info", "About Neura"),
     install,
     h("button", { class: "item danger", type: "button", onclick: () => { close(); signOut(); } }, icon("logout"), "Sign out"),
-    h("div", { class: "credit" }, "Neura AI · Developed by SK"),
+    h("div", { class: "credit" }, "Neura AI · Developed by Syam"),
   );
   const backdrop = h("div", { class: "sheet-backdrop", onclick: (e) => e.target === backdrop && close() }, sheet);
   document.body.append(backdrop);
@@ -165,7 +165,7 @@ async function loginView() {
       status,
       devBox,
       h("p", { class: "private" }, "Private application — authorised users only. Your Google password is never shared with Neura AI."),
-      h("p", { class: "tiny" }, "Developed by SK"),
+      h("p", { class: "tiny" }, "Developed by Syam"),
     ),
   );
   clear(app).append(view);
