@@ -59,8 +59,9 @@ function shell(active, content, { full = false } = {}) {
     link("#/settings", "settings", "Settings", "settings", "hide-phone"),
     link("#/profile", "profile", "Profile", "user", "hide-sm"),
     isAdmin() ? link("#/admin", "admin", "Administration", "shield", "hide-sm") : null,
+    link("#/about", "about", "About", "info", "hide-sm"),
     // Phones: the bottom bar has room for 5 items, so the rest live behind "More".
-    h("button", { class: `more-btn${["history", "settings", "profile", "admin"].includes(active) ? " current" : ""}`, type: "button", "aria-haspopup": "dialog", "aria-expanded": "false", onclick: (e) => openMoreSheet(e.currentTarget) }, icon("more"), h("span", {}, "More")),
+    h("button", { class: `more-btn${["history", "settings", "profile", "admin", "about"].includes(active) ? " current" : ""}`, type: "button", "aria-haspopup": "dialog", "aria-expanded": "false", onclick: (e) => openMoreSheet(e.currentTarget) }, icon("more"), h("span", {}, "More")),
   );
   const rail = h(
     "aside",
@@ -104,6 +105,7 @@ function openMoreSheet(trigger) {
     item("#/settings", "settings", "Settings"),
     item("#/profile", "user", "Profile & my data"),
     isAdmin() ? item("#/admin", "shield", "Administration") : null,
+    item("#/about", "info", "About Neura"),
     install,
     h("button", { class: "item danger", type: "button", onclick: () => { close(); signOut(); } }, icon("logout"), "Sign out"),
     h("div", { class: "credit" }, "Neura AI · Developed by SK"),
@@ -241,6 +243,7 @@ const ROUTES = [
   [/^#\/profile$/, () => import("./views/profile.js"), "profile"],
   [/^#\/admin(?:\/(\w+))?$/, () => import("./views/admin.js"), "admin"],
   [/^#\/install$/, () => import("./views/install.js"), "install"],
+  [/^#\/about$/, () => import("./views/about.js"), "about"],
 ];
 
 async function route() {
