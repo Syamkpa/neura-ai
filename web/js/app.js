@@ -219,7 +219,7 @@ async function route() {
     return;
   }
   for (const [re, load, key] of ROUTES) {
-    const m = hash.match(re);
+    const m = hash.split("?")[0].match(re);
     if (!m) continue;
     try {
       const mod = await load();
