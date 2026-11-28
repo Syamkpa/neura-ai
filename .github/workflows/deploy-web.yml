@@ -1,0 +1,32 @@
+# Publishes the web app (web/) to GitHub Pages on every push to main.
+name: Deploy web app to GitHub Pages
+on:
+  push:
+    branches: [main]
+    paths: ["web/**", ".github/workflows/deploy-web.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: true
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Point the app at your Worker (optional repository variable NEURA_API_BASE)
+        if: ${{ vars.NEURA_API_BASE != '' }}
+        run: |
+          printf 'window.NEURA_CONFIG = { apiBase: location.hostname === "localhost" ? "http://localhost:8787" : "%s" };\n' "${{ vars.NEURA_API_BASE }}" > web/config.js
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web
+      - id: deployment
+        uses: actions/deploy-pages@v4
