@@ -1,0 +1,16 @@
+{
+  "name": "neura-ai-api",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev --port 8787",
+    "deploy": "wrangler deploy",
+    "db:init": "wrangler d1 execute neura-db --remote --file=schema.sql",
+    "db:init:local": "wrangler d1 execute neura-db --local --file=schema.sql",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "vitest": "^5.1.2",
+    "wrangler": "^4.169.0"
+  }
+}

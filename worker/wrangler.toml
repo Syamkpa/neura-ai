@@ -1,0 +1,33 @@
+# Neura AI — Cloudflare Worker (API). The web app itself is hosted on GitHub Pages.
+name = "neura-ai-api"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+compatibility_flags = ["nodejs_compat"]
+
+# Daily housekeeping at 01:00 UTC
+[triggers]
+crons = ["0 1 * * *"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "neura-db"
+# Replace with the id printed by:  npx wrangler d1 create neura-db
+database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+
+[vars]
+ENVIRONMENT = "production"
+# Your GitHub Pages origin (no path), comma-separated if more than one.
+ALLOWED_ORIGINS = "https://YOUR-GITHUB-USERNAME.github.io"
+# The Google account that becomes Super Administrator on first sign-in.
+ADMIN_EMAIL = "you@gmail.com"
+# OAuth 2.0 Web client ID from Google Cloud Console (public value, not a secret).
+GOOGLE_CLIENT_ID = "REPLACE.apps.googleusercontent.com"
+# Time zone offset for daily limits, streaks and reports (Bahrain = 180).
+TZ_OFFSET_MINUTES = "180"
+
+# Secrets (never put these in this file) — set with:
+#   npx wrangler secret put ANTHROPIC_API_KEY
+#   npx wrangler secret put ELEVENLABS_API_KEY
+# Optional: GEMINI_API_KEY, OPENAI_API_KEY, ELEVENLABS_VOICE_FEMALE, ELEVENLABS_VOICE_MALE
+
+# Local development (npx wrangler dev) reads overrides from .dev.vars
