@@ -2,6 +2,7 @@ import { api } from "../api.js";
 import { h, icon, fmtNum } from "../ui.js";
 import { Orb } from "../orb.js";
 import { sparkline } from "../charts.js";
+import { canInstall, isPhoneSized, onInstallChange } from "../pwa.js";
 
 function greeting() {
   const hr = new Date().getHours();
@@ -80,11 +81,41 @@ export async function render({ store, onLeave, params }) {
     );
   }
 
+  // Phones only: a small, dismissable suggestion to add Neura to the home screen.
+  const installSlot = h("div");
+  const showInstall = () => {
+    let hidden = false;
+    try {
+      hidden = localStorage.getItem("neura.installHint") === "hidden";
+    } catch {
+      /* ignore */
+    }
+    installSlot.replaceChildren();
+    if (hidden || !isPhoneSized() || !canInstall()) return;
+    installSlot.append(
+      h("section", { class: "panel install-card", style: { marginBottom: "16px" } },
+        h("img", { src: "assets/icon-192.png", alt: "" }),
+        h("div", { class: "txt" }, h("b", {}, "Put Neura on your home screen"), h("span", { class: "small muted" }, "Opens full-screen like an app. No app store needed.")),
+        h("div", { class: "row", style: { gap: "6px", flexWrap: "nowrap" } },
+          h("a", { class: "btn primary small", href: "#/install" }, "How"),
+          h("button", { class: "btn ghost small", "aria-label": "Hide this suggestion", onclick: () => {
+            try {
+              localStorage.setItem("neura.installHint", "hidden");
+            } catch {
+              /* ignore */
+            }
+            installSlot.replaceChildren();
+          } }, icon("close")))));
+  };
+  showInstall();
+  onLeave(onInstallChange(showInstall));
+
   const content = h(
     "div",
     {},
     h("div", { class: "welcome" }, h("h1", {}, `${greeting()}${first ? `, ${first}` : ""}.`), h("p", { class: "muted" }, "What would you like to do today?")),
     denied ? h("div", { class: "notice warn", style: { marginBottom: "16px" } }, "That part of Neura AI isn't enabled for your account. Ask your administrator if you need it.") : null,
+    installSlot,
     cards.children.length ? cards : h("div", { class: "notice" }, "No experiences are enabled for your account yet. Please contact your administrator."),
   );
   return { content };

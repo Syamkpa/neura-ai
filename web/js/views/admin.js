@@ -112,19 +112,19 @@ async function users({ isSuper }) {
           h("button", { class: "btn small", onclick: () => openLimits(u) }, "Edit limits"),
           hasCustom(u) ? h("span", { class: "badge accent", style: { whiteSpace: "nowrap" } }, "Custom limits") : h("span", { class: "tiny" }, "Using defaults"));
     return h("tr", {},
-      h("td", {}, h("div", {}, h("b", {}, u.name || "—")), h("div", { class: "tiny" }, u.email), u.status === "pending" ? h("span", { class: "badge warn" }, "Requested access") : null),
-      h("td", {}, u.role === "super_admin" ? "Super Admin" : isSuper ? h("select", { onchange: (e) => patch(u.id, { role: e.target.value }) }, h("option", { value: "user", selected: u.role === "user" }, "User"), h("option", { value: "admin", selected: u.role === "admin" }, "Admin")) : u.role),
-      h("td", {}, status),
-      h("td", {}, h("label", { class: "row small" }, h("input", { type: "checkbox", class: "toggle", checked: !!u.companion_enabled, onchange: (e) => patch(u.id, { companionEnabled: e.target.checked }) }), "Companion"), h("label", { class: "row small" }, h("input", { type: "checkbox", class: "toggle", checked: !!u.coach_enabled, onchange: (e) => patch(u.id, { coachEnabled: e.target.checked }) }), "Coach")),
-      h("td", { class: "small" }, u.last_login_at ? fmtDateTime(u.last_login_at) : "Never"),
-      h("td", { class: "num small" }, `${u.messages_today} msgs`, h("br"), `${fmtMoney(u.cost_today)} today`, h("br"), `${fmtMoney(u.cost_month)} month`),
-      h("td", {}, limits),
+      h("td", { class: "who" }, h("div", {}, h("b", {}, u.name || "—")), h("div", { class: "tiny" }, u.email), u.status === "pending" ? h("span", { class: "badge warn" }, "Requested access") : null),
+      h("td", { "data-label": "Role" }, u.role === "super_admin" ? "Super Admin" : isSuper ? h("select", { onchange: (e) => patch(u.id, { role: e.target.value }) }, h("option", { value: "user", selected: u.role === "user" }, "User"), h("option", { value: "admin", selected: u.role === "admin" }, "Admin")) : u.role),
+      h("td", { "data-label": "Status" }, status),
+      h("td", { "data-label": "Access" }, h("label", { class: "row small" }, h("input", { type: "checkbox", class: "toggle", checked: !!u.companion_enabled, onchange: (e) => patch(u.id, { companionEnabled: e.target.checked }) }), "Companion"), h("label", { class: "row small" }, h("input", { type: "checkbox", class: "toggle", checked: !!u.coach_enabled, onchange: (e) => patch(u.id, { coachEnabled: e.target.checked }) }), "Coach")),
+      h("td", { class: "small", "data-label": "Last sign-in" }, u.last_login_at ? fmtDateTime(u.last_login_at) : "Never"),
+      h("td", { class: "num small", "data-label": "Usage" }, `${u.messages_today} msgs`, h("br"), `${fmtMoney(u.cost_today)} today`, h("br"), `${fmtMoney(u.cost_month)} month`),
+      h("td", { "data-label": "Limits" }, limits),
     );
   });
   return [
     add,
     editor,
-    h("section", { class: "panel" }, h("h3", {}, `Users (${list.length})`), h("div", { class: "table-wrap" }, h("table", { class: "data" }, h("thead", {}, h("tr", {}, h("th", {}, "User"), h("th", {}, "Role"), h("th", {}, "Status"), h("th", {}, "Access"), h("th", {}, "Last sign-in"), h("th", { class: "num" }, "Usage"), h("th", {}, ""))), h("tbody", {}, rows)))),
+    h("section", { class: "panel" }, h("h3", {}, `Users (${list.length})`), h("div", { class: "table-wrap" }, h("table", { class: "data cards" }, h("thead", {}, h("tr", {}, h("th", {}, "User"), h("th", {}, "Role"), h("th", {}, "Status"), h("th", {}, "Access"), h("th", {}, "Last sign-in"), h("th", { class: "num" }, "Usage"), h("th", {}, ""))), h("tbody", {}, rows)))),
     h("p", { class: "tiny" }, "Suspending or deactivating a user signs them out immediately on every device."),
   ];
 }
