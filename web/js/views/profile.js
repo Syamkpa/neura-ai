@@ -24,7 +24,7 @@ export async function render({ store }) {
     ),
     ["super_admin", "admin"].includes(user.role) ? h("section", { class: "panel" }, h("a", { class: "btn", href: "#/admin" }, "Open Administration")) : null,
     h("section", { class: "panel" }, h("p", { class: "small muted" }, "You sign in with Google. To change your name or photo, update your Google account."), h("button", { class: "btn", onclick: signOut }, "Sign out")),
-    h("p", { class: "tiny" }, "Neura AI · Intelligence That Understands You · Developed by SK"),
+    h("p", { class: "tiny" }, "Neura AI · Intelligence That Understands You · Developed by Syam"),
   );
   return { content };
 }
