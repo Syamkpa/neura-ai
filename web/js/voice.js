@@ -537,8 +537,8 @@ export class VoiceLoop extends EventTarget {
     const ctrl = new AbortController();
     this.abort = ctrl;
     const chunker = new SentenceChunker();
-    // The speaker button decides: on = replies are spoken (typed or spoken questions), off = text only.
-    const speak = this.voiceOut;
+    // Talk → Neura talks back; type → Neura answers in text. The speaker button mutes voice replies.
+    const speak = this.voiceOut && mode === "voice";
     const baseMax = Number(this.getFeatures?.().maxSpokenPerReply) || 600;
     let maxChars = baseMax;
     let spokenChars = 0;
