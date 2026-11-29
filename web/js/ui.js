@@ -107,33 +107,81 @@ export function fmtMoney(n) {
   return `$${Number(n).toFixed(n < 1 ? 3 : 2)}`;
 }
 
-/** Very small, safe Markdown subset → DOM (paragraphs, **bold**, lists, line breaks). */
+/**
+ * Small, safe Markdown subset → DOM (no innerHTML): ### headings, - / 1. lists, **bold**, paragraphs,
+ * plus Neura's own markers: ⟦c:host|url,…⟧ = small source tag, ⟦ask:question⟧ = "Want to know more?" card.
+ */
 export function renderRich(text) {
+  let src = String(text ?? "").replace(/\r/g, "");
+  const open = src.lastIndexOf("⟦");
+  if (open > src.lastIndexOf("⟧")) src = src.slice(0, open); // half-streamed marker: wait for the rest
   const frag = document.createDocumentFragment();
-  const blocks = String(text ?? "").replace(/\r/g, "").split(/\n{2,}/);
-  for (const block of blocks) {
-    const lines = block.split("\n");
-    if (lines.every((l) => /^\s*([-*•]|\d+[.)])\s+/.test(l))) {
-      const ordered = /^\s*\d/.test(lines[0]);
-      const list = h(ordered ? "ol" : "ul");
-      for (const l of lines) list.append(inline(h("li"), l.replace(/^\s*([-*•]|\d+[.)])\s+/, "")));
-      frag.append(list);
-    } else {
-      const p = h("p");
-      lines.forEach((l, i) => {
-        if (i) p.append(h("br"));
-        inline(p, l.replace(/^#+\s*/, ""));
-      });
-      frag.append(p);
+  let list = null;
+  let para = null;
+  let asks = null;
+  const endBlocks = () => {
+    list = null;
+    para = null;
+  };
+  for (const raw of src.split("\n")) {
+    const line = raw.trimEnd();
+    const ask = line.trim().match(/^⟦ask:([^⟧]+)⟧$/);
+    if (ask) {
+      endBlocks();
+      if (!asks) frag.append((asks = h("div", { class: "asks" })));
+      asks.append(h("button", { type: "button", class: "ask-card", "data-ask": ask[1].trim() }, ask[1].trim()));
+      continue;
     }
+    if (!line.trim()) {
+      endBlocks();
+      continue;
+    }
+    asks = null;
+    const heading = line.match(/^\s*(#{1,4})\s+(.*)$/);
+    if (heading) {
+      endBlocks();
+      frag.append(inline(h(heading[1].length <= 3 ? "h3" : "h4", { class: "rich-h" }), heading[2].replace(/\*\*/g, "")));
+      continue;
+    }
+    const item = line.match(/^\s*([-*•○]|\d+[.)])\s+(.*)$/);
+    if (item) {
+      para = null;
+      const ordered = /\d/.test(item[1]);
+      if (!list || (list.tagName === "OL") !== ordered) frag.append((list = h(ordered ? "ol" : "ul")));
+      list.append(inline(h("li"), item[2]));
+      continue;
+    }
+    list = null;
+    if (para) para.append(h("br"));
+    else frag.append((para = h("p")));
+    inline(para, line);
   }
   return frag;
 }
 
+function citeTag(body) {
+  const items = body.split(",").map((p) => {
+    const [host, url] = p.split("|").map((x) => {
+      try {
+        return decodeURIComponent(x ?? "");
+      } catch {
+        return "";
+      }
+    });
+    return { host, url };
+  }).filter((x) => x.host && /^https?:\/\//.test(x.url));
+  if (!items.length) return null;
+  return h("a", { class: "cite", href: items[0].url, target: "_blank", rel: "noopener noreferrer", title: items.map((i) => i.host).join(", ") }, items[0].host + (items.length > 1 ? ` +${items.length - 1}` : ""));
+}
+
 function inline(el, text) {
-  const parts = text.split(/(\*\*[^*]+\*\*)/g);
+  const parts = String(text).split(/(\*\*[^*]+\*\*|⟦c:[^⟧]*⟧|⟦ask:[^⟧]*⟧)/g);
   for (const part of parts) {
     if (/^\*\*[^*]+\*\*$/.test(part)) el.append(h("strong", {}, part.slice(2, -2)));
+    else if (part.startsWith("⟦c:")) {
+      const tag = citeTag(part.slice(3, -1));
+      if (tag) el.append(" ", tag);
+    } else if (part.startsWith("⟦ask:")) el.append(part.slice(5, -1));
     else if (part) el.append(part);
   }
   return el;
