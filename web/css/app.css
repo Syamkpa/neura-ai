@@ -563,3 +563,9 @@ table.data td.num, table.data th.num { text-align: right; font-variant-numeric: 
 }
 .whats-next .row { gap: 8px; }
 @media (max-width: 640px) { .whats-next .row > * { flex: 1 1 100%; justify-content: center; } }
+
+/* "Stop speaking" appears only while Neura is talking */
+.state-line .stop-talk { margin-top: 8px; pointer-events: auto; }
+.state-line .stop-talk[hidden] { display: none; }
+.voice-page:has(.stop-talk:not([hidden])) .orb-wrap canvas { cursor: pointer; }
+@media (max-width: 960px) { .voice-page.coach-mode .state-line .stop-talk { margin-top: 4px; } }
