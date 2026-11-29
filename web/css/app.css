@@ -525,3 +525,41 @@ table.data td.num, table.data th.num { text-align: right; font-variant-numeric: 
 .msg .body .ask-card:hover { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, var(--panel)); }
 .msg.assistant { max-width: 100%; }
 .msg.assistant .body:has(.rich-h) { background: transparent; padding: 4px 2px; }
+
+/* Coach on phones: the conversation gets the space; everything else is compact. */
+.stepper-now { display: none; }
+@media (max-width: 960px) {
+  .voice-page.coach-mode .stepper { gap: 3px; padding: 0 14px 4px; flex-wrap: nowrap; }
+  .voice-page.coach-mode .stepper .s { min-width: 0; }
+  .voice-page.coach-mode .stepper .s span { display: none; }
+  .voice-page.coach-mode .stepper-now { display: block; position: absolute; }
+  .voice-page.coach-mode .stepper { position: relative; padding-bottom: 20px; }
+  .voice-page.coach-mode .stepper-now { left: 14px; right: 14px; bottom: 2px; font-size: 0.78rem; color: var(--text-2); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* Small orb beside the status line instead of a big centred orb. */
+  .voice-page.coach-mode .orb-wrap, .voice-page.coach-mode:has(.transcript:empty) .orb-wrap {
+    height: auto; display: flex; align-items: center; gap: 10px; padding: 4px 14px; place-items: initial;
+  }
+  .voice-page.coach-mode .orb-wrap canvas, .voice-page.coach-mode:has(.transcript:empty) .orb-wrap canvas { width: 54px; height: 54px; flex: none; }
+  .voice-page.coach-mode .state-line { position: static; text-align: left; }
+  .voice-page.coach-mode .state-line .sub { padding: 0; margin: 0; }
+
+  /* Lesson box: one line (title + technique); objectives stay on computers. */
+  .voice-page.coach-mode .lesson-box { margin: 0 14px; padding: 8px 12px; border: 1px solid var(--line-soft); border-radius: 12px; }
+  .voice-page.coach-mode .lesson-box ul { display: none; }
+  .voice-page.coach-mode .lesson-box b { font-size: 0.92rem; }
+
+  /* "Your turn": a slim bar. */
+  .voice-page.coach-mode .your-turn { margin: 0 14px 4px; padding: 6px 12px; }
+  .voice-page.coach-mode .your-turn .tiny { display: none; }
+
+  /* Session buttons wrap onto the screen instead of scrolling out of sight. */
+  .voice-page .stage-extras { flex-wrap: wrap !important; justify-content: center !important; overflow: visible; row-gap: 6px; }
+  .voice-page .stage-extras .btn { min-height: 34px; padding: 4px 10px; font-size: 0.82rem; }
+
+  /* The "talk or type" hint only until the conversation starts. */
+  .voice-page:has(.transcript .msg) .mode-hint { display: none; }
+  .voice-page .transcript { min-height: 180px; }
+}
+.whats-next .row { gap: 8px; }
+@media (max-width: 640px) { .whats-next .row > * { flex: 1 1 100%; justify-content: center; } }
