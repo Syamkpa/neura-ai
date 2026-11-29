@@ -457,3 +457,48 @@ table.data td.num, table.data th.num { text-align: right; font-variant-numeric: 
 .about-row { display: flex; justify-content: space-between; padding: 12px 4px; border-bottom: 1px solid var(--line-soft); }
 .about-row span { color: var(--text-3); }
 .about-card .tiny { margin: 0; }
+
+/* Message bar directly under the microphone (conversation screens) */
+.voice-stage .stage-composer {
+  width: min(640px, calc(100% - 32px)); margin: 6px auto 0; padding: 6px; border: 1px solid var(--line);
+  border-radius: 18px; background: var(--panel); box-shadow: 0 6px 24px rgb(20 20 60 / 0.08);
+}
+.voice-stage .stage-composer textarea { border: 0; background: transparent; box-shadow: none; resize: none; }
+.voice-stage .stage-composer textarea:focus-visible { outline: none; }
+.voice-stage .stage-composer:focus-within { border-color: var(--accent); }
+.voice-stage .mode-hint { text-align: center; margin: 6px 16px 8px; }
+@media (max-width: 860px) {
+  .voice-stage .stage-composer { width: calc(100% - 24px); }
+}
+
+/* Phones and small tablets: one chat-style column —
+   title, orb, conversation (scrolls), mic, message bar — so typed answers are visible right above where you type. */
+@media (max-width: 960px) {
+  .voice-page, .voice-page.coach-mode { display: flex; flex-direction: column; height: 100dvh; overflow: hidden; }
+  .voice-page .voice-stage, .voice-page .side-panel { display: contents; }
+  .voice-page .voice-top { order: 1; padding: calc(10px + env(safe-area-inset-top)) 14px 6px; }
+  .voice-page .stepper { order: 2; }
+  .voice-page .orb-wrap { order: 3; flex: 0 0 auto; min-height: 0; height: 24vh; transition: height .3s ease; }
+  .voice-page .orb-wrap canvas { width: min(24vh, 70vw); height: min(24vh, 70vw); }
+  .voice-page:has(.transcript:empty) .orb-wrap { height: 42vh; }
+  .voice-page:has(.transcript:empty) .orb-wrap canvas { width: min(42vh, 82vw); height: min(42vh, 82vw); }
+  .voice-page .state-line { bottom: 0; }
+  .voice-page .lesson-box { order: 4; margin: 0 14px; }
+  .voice-page .side-head { display: none; }
+  .voice-page .live-caption { display: none; }
+  .voice-page .transcript { order: 5; flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 10px 14px; }
+  .voice-page .your-turn { order: 6; }
+  .voice-page .live-metrics { order: 7; }
+  .voice-page .controls { order: 8; padding: 8px 14px 6px; }
+  .voice-page .stage-composer { order: 9; width: calc(100% - 24px); margin: 0 auto; }
+  .voice-page .mode-hint { order: 10; margin: 4px 14px 2px; }
+  .voice-page .stage-extras { order: 11; padding: 4px 12px 6px !important; gap: 6px; flex-wrap: nowrap; overflow-x: auto; justify-content: flex-start !important; }
+  .voice-page .stage-extras > * { flex: none; }
+  .voice-page .side-extras { order: 12; max-height: 30vh; overflow-y: auto; }
+  .voice-page .no-voice-note { order: 13; margin: 0 0 4px; }
+  .voice-page .mic-main { width: 64px; height: 64px; }
+}
+/* Room for the bottom navigation bar on phones. */
+@media (max-width: 860px) {
+  .voice-page, .voice-page.coach-mode { height: calc(100dvh - 68px - env(safe-area-inset-bottom)); }
+}
