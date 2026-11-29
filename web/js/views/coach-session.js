@@ -17,6 +17,7 @@ export async function render({ params, store, navigate, onLeave }) {
   const stateEl = h("div", { class: "state" }, stateLabel("idle", "coach"));
   const subEl = h("div", { class: "sub" });
   const canvas = h("canvas", { "aria-hidden": "true" });
+  const stopTalkBtn = h("button", { class: "btn small stop-talk", type: "button", hidden: true, onclick: () => loop.stopSpeaking() }, icon("stop"), "Stop speaking");
   const stepper = h("div", { class: "stepper", "aria-label": "Session progress" });
   const turnBox = h("div", { class: "your-turn", hidden: true });
   const timerEl = h("span", { class: "timer" }, "0:00");
@@ -128,7 +129,13 @@ export async function render({ params, store, navigate, onLeave }) {
     micBtn.replaceChildren(icon(loop.handsFree ? "stop" : "mic"));
     micBtn.setAttribute("aria-label", loop.handsFree ? "Stop voice" : "Start voice");
     if (e.detail.state === "hearing" && !turnBox.hidden) started = Date.now();
+    stopTalkBtn.hidden = e.detail.state !== "speaking";
   });
+  // Stop the coach talking: the button, a tap on the orb, or the Esc key. Listening carries on.
+  canvas.addEventListener("click", () => loop.state === "speaking" && loop.stopSpeaking());
+  const onEsc = (e) => e.key === "Escape" && loop.state === "speaking" && loop.stopSpeaking();
+  addEventListener("keydown", onEsc);
+  onLeave(() => removeEventListener("keydown", onEsc));
   loop.addEventListener("heard", (e) => (caption.textContent = `“${e.detail.text}”`));
   loop.addEventListener("error", (e) => toast(e.detail, "bad"));
   loop.addEventListener("notice", (e) => toast(e.detail));
@@ -228,7 +235,7 @@ export async function render({ params, store, navigate, onLeave }) {
       { class: "voice-stage", "aria-label": "Coaching session" },
       h("div", { class: "voice-top" }, h("div", { class: "title" }, sess.title), h("a", { class: "btn small ghost", href: "#/progress" }, "Progress")),
       stepper,
-      h("div", { class: "orb-wrap" }, canvas, h("div", { class: "state-line" }, stateEl, subEl)),
+      h("div", { class: "orb-wrap" }, canvas, h("div", { class: "state-line" }, stateEl, subEl, stopTalkBtn)),
       turnBox,
       caption,
       metricsEl,

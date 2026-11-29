@@ -17,6 +17,7 @@ export async function render({ params, store, navigate, onLeave }) {
   const titleEl = h("div", { class: "title" }, title);
   const conn = h("span", { class: "conn" }, h("i"), navigator.onLine ? "Connected" : "Offline");
   const canvas = h("canvas", { "aria-hidden": "true" });
+  const stopTalkBtn = h("button", { class: "btn small stop-talk", type: "button", hidden: true, onclick: () => loop.stopSpeaking() }, icon("stop"), "Stop speaking");
 
   function addMessage(role, text = "", sources = []) {
     const body = h("div", { class: "body" });
@@ -107,7 +108,13 @@ export async function render({ params, store, navigate, onLeave }) {
     micBtn.classList.toggle("live", loop.handsFree);
     micBtn.setAttribute("aria-label", loop.handsFree ? "Stop hands-free conversation" : "Start hands-free conversation");
     micBtn.replaceChildren(icon(loop.handsFree ? "stop" : "mic"));
+    stopTalkBtn.hidden = e.detail.state !== "speaking";
   });
+  // Stop Neura talking: the button, a tap on the orb, or the Esc key. Listening carries on.
+  canvas.addEventListener("click", () => loop.state === "speaking" && loop.stopSpeaking());
+  const onEsc = (e) => e.key === "Escape" && loop.state === "speaking" && loop.stopSpeaking();
+  addEventListener("keydown", onEsc);
+  onLeave(() => removeEventListener("keydown", onEsc));
   loop.addEventListener("heard", (e) => (caption.textContent = `“${e.detail.text}”`));
   loop.addEventListener("error", (e) => toast(e.detail, "bad"));
   loop.addEventListener("notice", (e) => toast(e.detail));
@@ -213,7 +220,7 @@ export async function render({ params, store, navigate, onLeave }) {
       "section",
       { class: "voice-stage", "aria-label": "Voice conversation" },
       h("div", { class: "voice-top" }, titleEl, h("div", { class: "row" }, conn, h("button", { class: "btn small ghost", onclick: openHistory }, icon("list"), "History"), h("a", { class: "btn small", href: "#/companion", onclick: () => setTimeout(() => location.reload(), 0) }, icon("plus"), "New"))),
-      h("div", { class: "orb-wrap" }, canvas, h("div", { class: "state-line" }, stateEl, subEl)),
+      h("div", { class: "orb-wrap" }, canvas, h("div", { class: "state-line" }, stateEl, subEl, stopTalkBtn)),
       caption,
       h("div", { class: "controls" }, muteBtn, micBtn, voiceBtn),
       h("div", { class: "composer stage-composer" }, input, h("button", { class: "btn primary icon-btn", "aria-label": "Send", onclick: sendText }, icon("send"))),
