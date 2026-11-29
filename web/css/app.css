@@ -573,3 +573,5 @@ table.data td.num, table.data th.num { text-align: right; font-variant-numeric: 
 /* Coach: "Start over" */
 .start-over-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
 .start-over .btn.danger { border-color: color-mix(in srgb, var(--bad) 45%, var(--line)); }
+
+/* build 2026-11-29.5 */
