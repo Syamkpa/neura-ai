@@ -210,15 +210,16 @@ export async function render({ params, store, navigate, onLeave }) {
       h("div", { class: "orb-wrap" }, canvas, h("div", { class: "state-line" }, stateEl, subEl)),
       caption,
       h("div", { class: "controls" }, muteBtn, micBtn, voiceBtn),
-      h("div", { class: "row", style: { justifyContent: "center", paddingBottom: "18px" } }, voiceSelect, h("a", { class: "btn small ghost", href: "#/settings" }, "Memory settings"), endBtn),
-      !store.me.integrations.elevenlabs ? h("p", { class: "tiny", style: { textAlign: "center" } }, "Voice isn't configured yet — you can still type.") : null,
+      h("div", { class: "composer stage-composer" }, input, h("button", { class: "btn primary icon-btn", "aria-label": "Send", onclick: sendText }, icon("send"))),
+      h("p", { class: "tiny mode-hint" }, "Talk with the mic for voice replies, or type for text replies."),
+      h("div", { class: "row stage-extras", style: { justifyContent: "center", paddingBottom: "18px" } }, voiceSelect, h("a", { class: "btn small ghost", href: "#/settings" }, "Memory settings"), endBtn),
+      !store.me.integrations.elevenlabs ? h("p", { class: "tiny no-voice-note", style: { textAlign: "center" } }, "Voice isn't configured yet — you can still type.") : null,
     ),
     h(
       "aside",
       { class: "side-panel", "aria-label": "Transcript" },
       h("div", { class: "side-head" }, h("b", {}, "Transcript"), privateMode ? h("span", { class: "badge" }, "Private mode") : h("span", { class: "tiny" }, store.me.prefs.companionMemory ? "Memory on" : "Memory off")),
       transcript,
-      h("div", { class: "composer" }, input, h("button", { class: "btn primary icon-btn", "aria-label": "Send", onclick: sendText }, icon("send"))),
     ),
   );
   return { content, full: true };

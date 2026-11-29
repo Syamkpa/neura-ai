@@ -128,7 +128,7 @@ export async function render({ store }) {
           u.coachEnabled ? select("coachSpeed", "Coach speaking speed", speeds) : null,
           !store.me.voices.length ? h("p", { class: "tiny" }, "Your administrator hasn't added a voice list yet; the default voice is used.") : null,
           h("div", {},
-            toggle("voiceReplies", "Speak Companion replies aloud", "Same as the speaker button on the conversation screen. Turn off to read replies only and save voice credits. Using the microphone turns it back on."),
+            toggle("voiceReplies", "Voice replies when I talk", "When you speak, Neura answers by voice; when you type, it answers in text. Turn off for text-only replies (same as the speaker button)."),
             toggle("autoListen", "Keep listening after each reply", "Hands-free: the microphone reopens automatically."),
             toggle("bargeIn", "Let me interrupt", "If you start talking while Neura speaks, it stops and listens. Headphones work best."),
           ),

@@ -20,8 +20,8 @@ export async function render({ params, store, navigate, onLeave }) {
   const stepper = h("div", { class: "stepper", "aria-label": "Session progress" });
   const turnBox = h("div", { class: "your-turn", hidden: true });
   const timerEl = h("span", { class: "timer" }, "0:00");
-  const metricsEl = h("div", { class: "tiny", style: { textAlign: "center", minHeight: "1.2em" } });
-  const sideExtras = h("div", { class: "stack", style: { padding: "0 18px 18px" } });
+  const metricsEl = h("div", { class: "tiny live-metrics", style: { textAlign: "center", minHeight: "1.2em" } });
+  const sideExtras = h("div", { class: "stack side-extras", style: { padding: "0 18px 18px" } });
   let timer = null;
   let started = 0;
 
@@ -193,7 +193,7 @@ export async function render({ params, store, navigate, onLeave }) {
   const lesson = sess.lesson;
   const controls = h(
     "div",
-    { class: "row", style: { justifyContent: "center", paddingBottom: "18px" } },
+    { class: "row stage-extras", style: { justifyContent: "center", paddingBottom: "18px" } },
     h("button", { class: "btn small ghost", onclick: () => loop.send("Could you please repeat the exercise?", { mode: loop.handsFree ? "voice" : "text" }) }, icon("repeat"), "Repeat exercise"),
     scripted ? null : h("button", { class: "btn small ghost", onclick: async () => {
       const r = await api(`/api/coach/sessions/${id}/advance`, { method: "POST" });
@@ -231,6 +231,8 @@ export async function render({ params, store, navigate, onLeave }) {
       caption,
       metricsEl,
       h("div", { class: "controls" }, muteBtn, micBtn, voiceBtn),
+      h("div", { class: "composer stage-composer" }, input, h("button", { class: "btn primary icon-btn", "aria-label": "Send", onclick: sendText }, icon("send"))),
+      h("p", { class: "tiny mode-hint" }, "Speak to practise with voice, or type for text replies."),
       controls,
     ),
     h(
@@ -241,7 +243,6 @@ export async function render({ params, store, navigate, onLeave }) {
         : h("div", { class: "lesson-box" }, h("b", {}, sess.title), h("div", { class: "tiny" }, scripted ? "Answer each question; your answers are scored together at the end." : `About ${sess.targetMinutes} minutes`)),
       transcript,
       sideExtras,
-      h("div", { class: "composer" }, input, h("button", { class: "btn primary icon-btn", "aria-label": "Send", onclick: sendText }, icon("send"))),
     ),
   );
 
