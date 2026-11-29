@@ -164,8 +164,9 @@ export class VoiceEngine extends EventTarget {
     if (this.mode === "paused" || this.muted) return;
     const guard = this.mode === "guard";
     if (!this.capturing) this.floor = Math.max(0.0015, Math.min(0.05, this.floor * 0.995 + rms * 0.005));
-    const startT = guard ? Math.max(0.035, this.floor * 5) : Math.max(0.012, this.floor * 3.2);
-    const needFrames = guard ? 15 : 6;
+    const echo = guard ? (this.outputLevel?.() ?? 0.12) : 0;
+    const startT = guard ? Math.max(0.02, this.floor * 4, echo * 0.55) : Math.max(0.012, this.floor * 3.2);
+    const needFrames = guard ? 12 : 6;
 
     if (!this.capturing) {
       if (rms > startT) this.above++;
@@ -229,16 +230,33 @@ export class Speaker extends EventTarget {
     super();
     this.context = context;
     this.queue = [];
-    this.playing = false;
-    this.audio = new Audio();
-    this.audio.preload = "auto";
+    this.playing = false; // true from the first sentence of a reply until the last one has finished
+    this.running = false; // exactly one playback loop at a time
+    this.generation = 0; // bumped by stop(); anything from an older generation is dropped
+    this.disabledUntil = 0;
     this.level = 0;
-    this.generation = 0;
     this.spoken = [];
+    this.audio = this.#newAudio();
   }
 
+  #newAudio() {
+    const a = new Audio();
+    a.preload = "auto";
+    a.setAttribute("playsinline", "");
+    return a;
+  }
+
+  /**
+   * Routes playback through the microphone's audio context so the orb can show Neura's voice level.
+   * An audio element stays tied to one context forever, so a new context (microphone reopened) gets a new element —
+   * otherwise speech would go into a closed context and be silent for the rest of the session.
+   */
   attachAnalyser(ctx) {
-    if (this.analyser || !ctx) return;
+    if (!ctx || ctx === this.ctx) return;
+    this.audio.pause?.();
+    this.audio = this.#newAudio();
+    this.analyser = null;
+    this.ctx = ctx;
     try {
       const src = ctx.createMediaElementSource(this.audio);
       this.analyser = ctx.createAnalyser();
@@ -247,12 +265,27 @@ export class Speaker extends EventTarget {
       this.analyser.connect(ctx.destination);
       this.buf = new Uint8Array(this.analyser.fftSize);
     } catch {
-      /* ignore — level animation falls back to a gentle pulse */
+      // Fall back to plain playback (the orb uses a gentle pulse instead of the real level).
+      this.audio = this.#newAudio();
+      this.analyser = null;
+      this.ctx = null;
+    }
+  }
+
+  /** Makes sure audio can actually be heard before each sentence. */
+  #ensureOutput() {
+    if (this.ctx?.state === "closed") {
+      // The microphone was switched off: play directly again.
+      this.audio = this.#newAudio();
+      this.analyser = null;
+      this.ctx = null;
+    } else if (this.ctx && this.ctx.state !== "running") {
+      this.ctx.resume().catch(() => {}); // phones suspend audio after recording or when the screen changes
     }
   }
 
   outputLevel() {
-    if (!this.analyser || !this.playing) return this.playing ? 0.12 : 0;
+    if (!this.analyser || !this.playing || this.ctx?.state !== "running") return this.playing ? 0.12 : 0;
     this.analyser.getByteTimeDomainData(this.buf);
     let sum = 0;
     for (const b of this.buf) sum += ((b - 128) / 128) ** 2;
@@ -261,76 +294,138 @@ export class Speaker extends EventTarget {
   }
 
   enqueue(text, lang) {
-    if (this.disabled) return;
+    if (Date.now() < this.disabledUntil) return;
     const t = text.trim();
     if (!t || !/[\p{L}\p{N}]/u.test(t)) return;
-    const gen = this.generation;
-    const item = { text: t, gen, lang: lang ?? detectScriptLang(t), blob: null };
-    this.queue.push(item);
+    this.queue.push({ text: t, gen: this.generation, lang: lang ?? detectScriptLang(t), blob: null, ctrl: null });
     this.#prefetch();
     this.spoken.push(t);
     if (this.spoken.length > 6) this.spoken.shift();
-    if (!this.playing) this.#next();
+    if (!this.running) this.#run();
   }
 
   /** Credit saver: request audio only for the next sentence in line, never the whole reply up front. */
   #prefetch() {
-    const next = this.queue[0];
-    if (next && !next.blob) next.blob = this.#fetch(next.text, next.lang);
+    const next = this.queue.find((i) => i.gen === this.generation && !i.blob);
+    if (next) this.#startFetch(next);
   }
 
-  async #fetch(text, lang) {
-    const res = await api("/api/voice/tts", { method: "POST", body: { text, lang, context: this.context }, raw: true });
-    return res.blob();
+  #startFetch(item) {
+    item.ctrl = new AbortController();
+    item.blob = this.#fetchAudio(item.text, item.lang, item.ctrl.signal);
+    item.blob.catch(() => {}); // handled when the sentence's turn comes
   }
 
-  async #next() {
-    const item = this.queue.shift();
-    if (!item) {
+  /** Fetches one sentence of speech, retrying brief hiccups (busy voice service, network blips). */
+  async #fetchAudio(text, lang, signal) {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const res = await api("/api/voice/tts", { method: "POST", body: { text, lang, context: this.context }, raw: true, signal });
+        return await res.blob();
+      } catch (err) {
+        if (signal.aborted) throw err;
+        const status = err instanceof ApiError ? err.status : 0;
+        const temporary = status === 0 || status === 429 || status === 502 || status === 504;
+        if (attempt < 2 && temporary) {
+          await new Promise((r) => setTimeout(r, 600 * (attempt + 1)));
+          continue;
+        }
+        throw err;
+      }
+    }
+  }
+
+  /** The single playback loop: plays queued sentences in order until the queue is empty. */
+  async #run() {
+    this.running = true;
+    try {
+      while (this.queue.length) {
+        const item = this.queue.shift();
+        if (item.gen !== this.generation) {
+          item.ctrl?.abort();
+          continue;
+        }
+        this.current = item;
+        if (!this.playing) {
+          this.playing = true;
+          this.dispatchEvent(new Event("start"));
+        }
+        try {
+          if (!item.blob) this.#startFetch(item);
+          this.#prefetch(); // fetch the following sentence while this one plays
+          const blob = await item.blob;
+          if (item.gen !== this.generation) continue;
+          await this.#play(blob);
+        } catch (err) {
+          if (item.gen !== this.generation || err?.name === "AbortError") continue;
+          const status = err instanceof ApiError ? err.status : 0;
+          if (status === 402) {
+            this.disabledUntil = Date.now() + 10 * 60_000; // daily voice limit reached: text only for a while
+            this.queue = [];
+          } else if (status === 503) {
+            this.disabledUntil = Date.now() + 60_000; // voice not available right now
+            this.queue = [];
+          }
+          // Any other failure skips just this sentence; the rest of the reply is still spoken.
+          this.dispatchEvent(new CustomEvent("error", { detail: err instanceof ApiError ? err.message : "Voice playback failed for one sentence." }));
+        }
+      }
+    } finally {
+      this.current = null;
+      this.running = false;
       if (this.playing) {
         this.playing = false;
         this.dispatchEvent(new Event("idle"));
       }
-      return;
     }
-    if (item.gen !== this.generation) return this.#next();
-    if (!this.playing) {
-      this.playing = true;
-      this.dispatchEvent(new Event("start"));
-    }
-    try {
-      if (!item.blob) item.blob = this.#fetch(item.text, item.lang);
-      this.#prefetch(); // fetch the following sentence while this one plays
-      const blob = await item.blob;
-      if (item.gen !== this.generation) return this.#next();
+  }
+
+  /** Plays one sentence. Always finishes — on end, error, stop() or a safety timeout — so the loop can never get stuck. */
+  #play(blob) {
+    this.#ensureOutput();
+    const a = this.audio;
+    return new Promise((resolve) => {
       const url = URL.createObjectURL(blob);
-      this.audio.src = url;
-      await new Promise((resolve) => {
-        const done = () => {
-          this.audio.onended = this.audio.onerror = null;
-          URL.revokeObjectURL(url);
-          resolve();
-        };
-        this.audio.onended = done;
-        this.audio.onerror = done;
-        this.stopCurrent = done;
-        this.audio.play().catch(done);
+      let finished = false;
+      let timer = setTimeout(() => done(), 90_000);
+      const done = () => {
+        if (finished) return;
+        finished = true;
+        clearTimeout(timer);
+        a.removeEventListener("ended", done);
+        a.removeEventListener("error", done);
+        a.removeEventListener("loadedmetadata", onMeta);
+        if (this.stopCurrent === done) this.stopCurrent = null;
+        URL.revokeObjectURL(url);
+        resolve();
+      };
+      const onMeta = () => {
+        if (Number.isFinite(a.duration) && a.duration > 0) {
+          clearTimeout(timer);
+          timer = setTimeout(() => done(), a.duration * 1000 + 5000);
+        }
+      };
+      a.addEventListener("ended", done);
+      a.addEventListener("error", done);
+      a.addEventListener("loadedmetadata", onMeta);
+      this.stopCurrent = done;
+      a.src = url;
+      a.play().catch((err) => {
+        if (err?.name === "NotAllowedError") this.dispatchEvent(new Event("blocked"));
+        done();
       });
-    } catch (err) {
-      // Stop retrying for the rest of the session if voice isn't configured or the daily voice limit is reached.
-      if (err instanceof ApiError && (err.status === 503 || err.status === 402)) this.disabled = true;
-      this.dispatchEvent(new CustomEvent("error", { detail: err instanceof ApiError ? err.message : "Voice playback failed." }));
-      this.queue = [];
-    }
-    this.#next();
+    });
   }
 
   get busy() {
     return this.playing || this.queue.length > 0;
   }
 
+  /** Stops speaking immediately and drops anything still waiting. */
   stop() {
     this.generation++;
+    for (const i of this.queue) i.ctrl?.abort();
+    this.current?.ctrl?.abort();
     this.queue = [];
     try {
       this.audio.pause();
@@ -338,10 +433,6 @@ export class Speaker extends EventTarget {
       /* ignore */
     }
     this.stopCurrent?.();
-    if (this.playing) {
-      this.playing = false;
-      this.dispatchEvent(new Event("idle"));
-    }
   }
 
   /** Echo guard: did the microphone just hear our own voice? */
@@ -446,6 +537,16 @@ export class VoiceLoop extends EventTarget {
     this.engine.addEventListener("bargein", () => this.interrupt());
     this.speaker.addEventListener("idle", () => this.#afterSpeaking());
     this.speaker.addEventListener("error", (e) => this.dispatchEvent(new CustomEvent("error", { detail: e.detail })));
+    this.speaker.addEventListener("blocked", () => {
+      this.dispatchEvent(new CustomEvent("notice", { detail: "Your browser paused Neura's voice. Tap anywhere on the screen and it will speak again." }));
+      document.addEventListener("pointerdown", () => this.engine.ctx?.resume?.().catch(() => {}), { once: true });
+    });
+    // Phones pause audio when the app goes to the background; wake it up when the person comes back.
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") this.engine.ctx?.resume?.().catch(() => {});
+    });
+    // Barge-in uses Neura's own output level, so a normal speaking voice interrupts it but its echo doesn't.
+    this.engine.outputLevel = () => this.speaker.outputLevel();
   }
 
   /** Stops listening after a quiet spell so background noise can't keep triggering paid transcription. */
@@ -504,6 +605,13 @@ export class VoiceLoop extends EventTarget {
     this.speaker.stop();
   }
 
+  /** "Stop talking": silences Neura for the rest of this reply but lets the text finish. Listening continues. */
+  stopSpeaking() {
+    this.silenceReply = true;
+    this.speaker.stop();
+    if (this.abort) this.#set("replying"); // text keeps arriving, silently
+  }
+
   async #onUtterance({ blob, durationMs }) {
     if (this.busyTranscribing) return;
     this.busyTranscribing = true;
@@ -543,8 +651,9 @@ export class VoiceLoop extends EventTarget {
     let maxChars = baseMax;
     let spokenChars = 0;
     let capped = false;
+    this.silenceReply = false;
     const say = (sentence) => {
-      if (capped) return;
+      if (capped || this.silenceReply) return;
       // Malayalam, Tamil, Hindi and Arabic need more characters than English for the same sentence.
       if (spokenChars === 0 && /[\u0600-\u06FF\u0900-\u097F\u0B80-\u0BFF\u0D00-\u0D7F]/.test(sentence)) maxChars = Math.round(baseMax * 1.6);
       if (spokenChars + sentence.length > maxChars && spokenChars > 0) {
