@@ -232,7 +232,7 @@ table.data td.num, table.data th.num { text-align: right; font-variant-numeric: 
 .xp .spark { flex: 1; min-width: 120px; height: 56px; }
 
 /* ── Voice stage (Companion & Coach) ── */
-.voice-page { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 420px); height: 100vh; }
+.voice-page { display: grid; grid-template-columns: minmax(0, 1fr) minmax(380px, 46%); height: 100vh; }
 .voice-page.coach-mode { grid-template-columns: minmax(0, 1fr) minmax(340px, 460px); }
 .voice-stage { position: relative; display: flex; flex-direction: column; min-width: 0; }
 .voice-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 18px 22px; }
@@ -502,3 +502,26 @@ table.data td.num, table.data th.num { text-align: right; font-variant-numeric: 
 @media (max-width: 860px) {
   .voice-page, .voice-page.coach-mode { height: calc(100dvh - 68px - env(safe-area-inset-bottom)); }
 }
+
+/* Rich answers: article-style headings, bullet lists, source tags and "Want to know more?" cards */
+.msg .body .rich-h { font-family: var(--font-display); font-size: 1.08rem; line-height: 1.35; margin: 0.9em 0 0.35em; font-weight: 650; }
+.msg .body h4.rich-h { font-size: 0.98rem; }
+.msg .body > .rich-h:first-child { margin-top: 0.1em; }
+.msg .body ul { list-style: circle; }
+.msg .body li { margin: 0.45em 0; line-height: 1.6; padding-left: 0.2em; }
+.msg .body li::marker { color: var(--text-3); }
+.msg .body li strong:first-child { color: var(--text); }
+.msg .body .cite {
+  display: inline-block; vertical-align: 0.08em; margin-left: 4px; padding: 1px 8px; border-radius: 99px; font-size: 0.72rem; line-height: 1.5;
+  background: color-mix(in srgb, var(--text) 9%, transparent); color: var(--text-2); text-decoration: none; white-space: nowrap;
+  max-width: 220px; overflow: hidden; text-overflow: ellipsis;
+}
+.msg .body .cite:hover { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--text); }
+.msg .body .asks { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; margin: 6px 0 2px; }
+.msg .body .ask-card {
+  text-align: left; padding: 12px 14px; border-radius: 16px; border: 1px solid var(--line); background: var(--panel); color: var(--text);
+  font: inherit; font-size: 0.9rem; line-height: 1.45; cursor: pointer;
+}
+.msg .body .ask-card:hover { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, var(--panel)); }
+.msg.assistant { max-width: 100%; }
+.msg.assistant .body:has(.rich-h) { background: transparent; padding: 4px 2px; }
