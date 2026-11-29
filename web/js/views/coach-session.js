@@ -29,6 +29,8 @@ export async function render({ params, store, navigate, onLeave }) {
     clear(stepper);
     const idx = sess.flow.findIndex((f) => f.key === sess.stage);
     sess.flow.forEach((f, i) => stepper.append(h("div", { class: `s ${i < idx ? "done" : i === idx ? "now" : ""}`, "aria-current": i === idx ? "step" : null }, h("i"), h("span", {}, f.title))));
+    // Phones show the bars only, plus "Stage 3 of 9 · Practise" in one line.
+    if (idx >= 0) stepper.append(h("div", { class: "stepper-now" }, `Stage ${idx + 1} of ${sess.flow.length} · ${sess.flow[idx].title}`));
   }
 
   function setTurn(on) {

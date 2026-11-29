@@ -1,7 +1,7 @@
 import { api } from "../api.js";
-import { h, fmtNum, fmtDateTime, download, SKILL_ORDER, SKILL_LABELS, icon } from "../ui.js";
+import { h, fmtNum, fmtDateTime, download, SKILL_ORDER, SKILL_LABELS, icon, toast } from "../ui.js";
 
-export async function render({ params }) {
+export async function render({ params, navigate }) {
   const r = await api(`/api/coach/reports/${params[0]}`);
   const mins = Math.round((r.durationSeconds ?? 0) / 60);
   const skills = SKILL_ORDER.map((k) => ({ k, v: r.skillScores?.[k] }));
@@ -51,6 +51,33 @@ export async function render({ params }) {
       h("section", { class: "panel" }, h("h2", {}, "Daily speaking challenge"), h("p", {}, r.challenge || "—"), h("p", { class: "small muted" }, "Recommended next lesson: ", h("b", {}, r.nextLesson || "—"))),
     ),
     r.newAchievements?.length ? h("div", { class: "notice" }, "New achievement: ", r.newAchievements.map((a) => a.title).join(", ")) : null,
+    whatsNext(navigate),
   );
   return { content };
+}
+
+/** Clear next steps at the end of a report (especially on phones, where the report is long). */
+function whatsNext(navigate) {
+  const startNext = h("button", { class: "btn primary", onclick: async () => {
+    startNext.disabled = true;
+    try {
+      const st = await api("/api/coach/state");
+      if (!st.nextLesson) {
+        toast("All planned lessons are done — refresh your plan on the Coach page.");
+        return navigate("#/coach");
+      }
+      const s = await api("/api/coach/sessions", { method: "POST", body: { kind: "lesson", lessonId: st.nextLesson.id } });
+      navigate(`#/coach/session/${s.id}`);
+    } catch (err) {
+      toast(err.message, "bad");
+    } finally {
+      startNext.disabled = false;
+    }
+  } }, icon("next"), "Start next lesson");
+  return h("section", { class: "panel whats-next no-print" },
+    h("h2", {}, "What's next?"),
+    h("div", { class: "row" },
+      startNext,
+      h("a", { class: "btn", href: "#/coach" }, "More options"),
+      h("a", { class: "btn ghost", href: "#/progress" }, "My progress")));
 }
