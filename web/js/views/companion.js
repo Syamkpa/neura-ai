@@ -171,6 +171,12 @@ export async function render({ params, store, navigate, onLeave }) {
     input.value = "";
     loop.send(text, { mode: "text" });
   };
+  // "Want to know more?" cards send their question as a typed message.
+  transcript.addEventListener("click", (e) => {
+    const card = e.target.closest?.(".ask-card");
+    if (!card) return;
+    loop.send(card.dataset.ask, { mode: "text" });
+  });
   input.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
