@@ -1,5 +1,5 @@
 import { api } from "../api.js";
-import { h, icon, toast, fmtNum, fmtDate } from "../ui.js";
+import { h, icon, toast, fmtNum, fmtDate, confirmDialog } from "../ui.js";
 
 export async function render({ store, navigate }) {
   const st = await api("/api/coach/state");
@@ -95,7 +95,18 @@ export async function render({ store, navigate }) {
       h("div", { class: "kpi" }, h("div", { class: "v" }, String(st.profile.totalSessions)), h("div", { class: "l" }, "Sessions completed")),
     ),
     st.activeSession
-      ? h("div", { class: "notice", style: { marginBottom: "16px", display: "flex", justifyContent: "space-between", gap: "12px", alignItems: "center", flexWrap: "wrap" } }, h("span", {}, "You have an unfinished session: ", h("b", {}, st.activeSession.title)), h("a", { class: "btn small primary", href: `#/coach/session/${st.activeSession.id}` }, "Continue previous lesson"))
+      ? h("div", { class: "notice", style: { marginBottom: "16px", display: "flex", justifyContent: "space-between", gap: "12px", alignItems: "center", flexWrap: "wrap" } }, h("span", {}, "You have an unfinished session: ", h("b", {}, st.activeSession.title)), h("div", { class: "row", style: { gap: "8px" } },
+          h("a", { class: "btn small primary", href: `#/coach/session/${st.activeSession.id}` }, "Continue previous lesson"),
+          h("button", { class: "btn small ghost", onclick: async () => {
+            if (!confirmDialog(`Discard "${st.activeSession.title}"? You can start it again from your plan.`)) return;
+            try {
+              await api(`/api/coach/sessions/${st.activeSession.id}/end`, { method: "POST" });
+              toast("Session discarded");
+              refresh();
+            } catch (err) {
+              toast(err.message, "bad");
+            }
+          } }, "Discard")))
       : null,
     h(
       "div",
@@ -153,5 +164,41 @@ export async function render({ store, navigate }) {
       ),
     ),
   );
+  content.append(startOver(navigate, () => minutes));
   return { content };
+}
+
+const refresh = () => dispatchEvent(new HashChangeEvent("hashchange"));
+
+/** "Start over": retake the first assessment (keeps history) or reset the Coach completely. */
+function startOver(navigate, getMinutes) {
+  const retake = h("button", { class: "btn small", onclick: async () => {
+    if (!confirmDialog("Retake your first assessment? Your history and progress graph are kept. The new result becomes your baseline and a fresh learning plan is built.")) return;
+    retake.disabled = true;
+    try {
+      const s = await api("/api/coach/reset", { method: "POST", body: { mode: "retake", minutes: getMinutes() } });
+      navigate(`#/coach/session/${s.id}`);
+    } catch (err) {
+      toast(err.message, "bad");
+      retake.disabled = false;
+    }
+  } }, icon("repeat"), "Retake first assessment");
+  const reset = h("button", { class: "btn small danger", onclick: async () => {
+    if (!confirmDialog("Reset the Coach completely?\n\nThis permanently deletes all your coaching sessions, scores, reports, learning plan, assignments, achievements and coach memories. Companion conversations are not affected.\n\nThis can't be undone.")) return;
+    reset.disabled = true;
+    try {
+      await api("/api/coach/reset", { method: "POST", body: { mode: "fresh" } });
+      toast("Coach reset. Let's start with a fresh assessment.", "good");
+      refresh();
+    } catch (err) {
+      toast(err.message, "bad");
+      reset.disabled = false;
+    }
+  } }, "Reset Coach completely");
+  return h("section", { class: "panel start-over", style: { marginTop: "16px" } },
+    h("h3", { style: { margin: "0 0 4px" } }, "Start over"),
+    h("p", { class: "small muted", style: { margin: "0 0 12px" } }, "Want a fresh start? Choose how much to reset."),
+    h("div", { class: "start-over-grid" },
+      h("div", { class: "choice" }, h("b", {}, "Retake first assessment"), h("span", {}, "Keep your history and progress graph. Your new result becomes the baseline and a new 4-week plan is built."), h("div", {}, retake)),
+      h("div", { class: "choice" }, h("b", {}, "Reset Coach completely"), h("span", {}, "Delete all coaching data and begin again as a new learner. Companion chats stay. Can't be undone."), h("div", {}, reset))));
 }
