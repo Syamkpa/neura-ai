@@ -569,3 +569,7 @@ table.data td.num, table.data th.num { text-align: right; font-variant-numeric: 
 .state-line .stop-talk[hidden] { display: none; }
 .voice-page:has(.stop-talk:not([hidden])) .orb-wrap canvas { cursor: pointer; }
 @media (max-width: 960px) { .voice-page.coach-mode .state-line .stop-talk { margin-top: 4px; } }
+
+/* Coach: "Start over" */
+.start-over-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+.start-over .btn.danger { border-color: color-mix(in srgb, var(--bad) 45%, var(--line)); }
