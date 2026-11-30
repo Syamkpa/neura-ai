@@ -1,28 +1,20 @@
 import { api, stream, clientId } from "../api.js";
-import { h, icon, toast, renderRich, clear } from "../ui.js";
-import { Orb, stateLabel } from "../orb.js";
+import { h, icon, toast, clear } from "../ui.js";
 import { VoiceLoop } from "../voice.js";
+import { createChat } from "../chat.js";
 
 export async function render({ params, store, navigate, onLeave }) {
   const id = params[0];
   let sess = await api(`/api/coach/sessions/${id}`);
-  const prefs = store.me.prefs;
   if (sess.status === "completed" && sess.report) {
     navigate(`#/report/${id}`);
     return { content: h("div") };
   }
 
-  const transcript = h("div", { class: "transcript", "aria-live": "polite" });
-  const caption = h("div", { class: "live-caption" });
-  const stateEl = h("div", { class: "state" }, stateLabel("idle", "coach"));
-  const subEl = h("div", { class: "sub" });
-  const canvas = h("canvas", { "aria-hidden": "true" });
-  const stopTalkBtn = h("button", { class: "btn small stop-talk", type: "button", hidden: true, onclick: () => loop.stopSpeaking() }, icon("stop"), "Stop speaking");
   const stepper = h("div", { class: "stepper", "aria-label": "Session progress" });
   const turnBox = h("div", { class: "your-turn", hidden: true });
   const timerEl = h("span", { class: "timer" }, "0:00");
-  const metricsEl = h("div", { class: "tiny live-metrics", style: { textAlign: "center", minHeight: "1.2em" } });
-  const sideExtras = h("div", { class: "stack side-extras", style: { padding: "0 18px 18px" } });
+  const metricsEl = h("span", { class: "tiny live-metrics" });
   let timer = null;
   let started = 0;
 
@@ -32,7 +24,9 @@ export async function render({ params, store, navigate, onLeave }) {
     sess.flow.forEach((f, i) => stepper.append(h("div", { class: `s ${i < idx ? "done" : i === idx ? "now" : ""}`, "aria-current": i === idx ? "step" : null }, h("i"), h("span", {}, f.title))));
     // Phones show the bars only, plus "Stage 3 of 9 · Practise" in one line.
     if (idx >= 0) stepper.append(h("div", { class: "stepper-now" }, `Stage ${idx + 1} of ${sess.flow.length} · ${sess.flow[idx].title}`));
+    chat?.setSubtitle(idx >= 0 ? `Stage ${idx + 1} of ${sess.flow.length} · ${sess.flow[idx].title}` : sess.title);
   }
+  let chat = null;
 
   function setTurn(on) {
     turnBox.hidden = !on;
@@ -48,18 +42,10 @@ export async function render({ params, store, navigate, onLeave }) {
   }
   onLeave(() => clearInterval(timer));
 
-  function addMessage(role, text = "") {
-    const body = h("div", { class: "body" });
-    body.append(renderRich(text));
-    const el = h("div", { class: `msg ${role}` }, h("div", { class: "who" }, role === "user" ? "You" : "Coach"), body);
-    transcript.append(el);
-    transcript.scrollTop = transcript.scrollHeight;
-    return (t) => {
-      clear(body).append(renderRich(t));
-      transcript.scrollTop = transcript.scrollHeight;
-    };
+  function addMessage(role, text = "", opts = {}) {
+    const m = chat.addMessage(role, text, opts);
+    return Object.assign((t) => m.set(t), { done: () => m.done() });
   }
-  for (const m of sess.messages) addMessage(m.role, m.content);
 
   let readyToComplete = false;
   const completeBtn = h("button", { class: "btn small", onclick: () => complete() }, icon("check"), sess.kind === "lesson" ? "Complete lesson" : "Finish session");
@@ -72,8 +58,9 @@ export async function render({ params, store, navigate, onLeave }) {
     respond: async ({ text, mode, speech, silent, signal, onDelta }) => {
       if (!silent && text) addMessage("user", text);
       setTurn(false);
-      const set = addMessage("assistant", "");
+      const set = addMessage("assistant", "", { streaming: true });
       let reply = "";
+      try {
       await stream(
         `/api/coach/sessions/${id}/turn`,
         { message: text, mode, speech, clientId: text ? clientId() : undefined },
@@ -83,12 +70,12 @@ export async function render({ params, store, navigate, onLeave }) {
               sess.stage = m.stage;
               renderStepper();
             }
-            if (m.working) subEl.textContent = m.working;
+            if (m.working) chat.setSub(m.working);
           },
           onDelta: (t) => {
             reply += t;
             set(reply);
-            caption.textContent = reply.slice(-160);
+            chat.setCaption(reply.slice(-160));
             onDelta(t);
           },
           onDone: (d) => {
@@ -112,61 +99,33 @@ export async function render({ params, store, navigate, onLeave }) {
         },
         signal,
       );
-      caption.textContent = "";
+      } finally {
+        set.done();
+        chat.setCaption("");
+      }
     },
   });
 
-  const orb = new Orb(canvas, { hueA: "#ae84ff", hueB: "#6b93ff", getLevel: () => (loop.state === "speaking" ? loop.outputLevel() : loop.inputLevel()) });
-  onLeave(() => {
-    orb.destroy();
-    loop.stopHandsFree();
-  });
   loop.addEventListener("state", (e) => {
-    orb.setState(e.detail.state);
-    stateEl.textContent = stateLabel(e.detail.state, "coach");
-    subEl.textContent = e.detail.sub ?? "";
-    micBtn.classList.toggle("live", loop.handsFree);
-    micBtn.replaceChildren(icon(loop.handsFree ? "stop" : "mic"));
-    micBtn.setAttribute("aria-label", loop.handsFree ? "Stop voice" : "Start voice");
     if (e.detail.state === "hearing" && !turnBox.hidden) started = Date.now();
-    stopTalkBtn.hidden = e.detail.state !== "speaking";
   });
-  // Stop the coach talking: the button, a tap on the orb, or the Esc key. Listening carries on.
-  canvas.addEventListener("click", () => loop.state === "speaking" && loop.stopSpeaking());
+  // Stop the coach talking with the Esc key. Listening carries on.
   const onEsc = (e) => e.key === "Escape" && loop.state === "speaking" && loop.stopSpeaking();
   addEventListener("keydown", onEsc);
   onLeave(() => removeEventListener("keydown", onEsc));
-  loop.addEventListener("heard", (e) => (caption.textContent = `“${e.detail.text}”`));
+  loop.addEventListener("heard", (e) => chat.setCaption(`“${e.detail.text}”`));
   loop.addEventListener("error", (e) => toast(e.detail, "bad"));
   loop.addEventListener("notice", (e) => toast(e.detail));
 
-  const micBtn = h("button", { class: "mic-main", "aria-label": "Start voice", onclick: async () => {
-    if (loop.handsFree) return loop.stopHandsFree();
-    if (!store.me.integrations.elevenlabs) return toast("Voice isn't configured yet — please type for now.", "bad");
-    if (!voiceOut) voiceBtn.click(); // talking by voice turns the coach's voice on
-    try {
-      await loop.startHandsFree();
-    } catch (err) {
-      toast(err.name === "NotAllowedError" ? "Microphone permission was blocked. Allow it in your browser settings, or type instead." : err.message, "bad");
-    }
-  } }, icon("mic"));
-  let micMuted = false;
-  const muteBtn = h("button", { class: "btn icon-btn", "aria-label": "Mute microphone", onclick: () => {
-    micMuted = !micMuted;
-    loop.setMicMuted(micMuted);
-    muteBtn.replaceChildren(icon(micMuted ? "micOff" : "mic"));
-    muteBtn.classList.toggle("off", micMuted);
-  } }, icon("mic"));
   const voiceReady = !!store.me.integrations.elevenlabs;
   let voiceOut = voiceReady;
   loop.setVoiceOut(voiceOut);
-  const voiceBtn = h("button", { class: "btn icon-btn", "aria-label": "Coach voice on or off", onclick: () => {
+  const toggleSpeaker = () => {
+    if (!voiceReady) return toast("Voice isn't configured yet — text only.", "bad");
     voiceOut = !voiceOut;
     loop.setVoiceOut(voiceOut);
-    voiceBtn.replaceChildren(icon(voiceOut ? "speaker" : "speakerOff"));
-    voiceBtn.classList.toggle("off", !voiceOut);
     toast(voiceOut ? "Coach voice on" : "Coach voice off — text only");
-  } }, icon(voiceOut ? "speaker" : "speakerOff"));
+  };
 
   async function complete() {
     loop.stopHandsFree();
@@ -183,26 +142,13 @@ export async function render({ params, store, navigate, onLeave }) {
   }
 
   const scripted = sess.kind === "initial" || sess.kind === "assessment";
-  const input = h("textarea", { rows: 1, placeholder: "Type your answer…", "aria-label": "Your answer" });
-  const sendText = () => {
-    const text = input.value.trim();
-    if (!text) return;
-    input.value = "";
-    loop.send(text, { mode: "text" });
-  };
-  input.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && !e.shiftKey) {
-      e.preventDefault();
-      sendText();
-    }
-  });
 
   turnBox.append(h("div", {}, h("b", {}, "Your turn"), h("div", { class: "tiny" }, "Speak naturally — take your time. The coach waits for a pause before replying.")), timerEl);
 
   const lesson = sess.lesson;
   const controls = h(
     "div",
-    { class: "row stage-extras", style: { justifyContent: "center", paddingBottom: "18px" } },
+    { class: "session-ctrls", role: "group", "aria-label": "Session controls" },
     h("button", { class: "btn small ghost", onclick: () => loop.send("Could you please repeat the exercise?", { mode: loop.handsFree ? "voice" : "text" }) }, icon("repeat"), "Repeat exercise"),
     scripted ? null : h("button", { class: "btn small ghost", onclick: async () => {
       const r = await api(`/api/coach/sessions/${id}/advance`, { method: "POST" });
@@ -227,33 +173,47 @@ export async function render({ params, store, navigate, onLeave }) {
     } }, "End session"),
   );
 
-  const content = h(
-    "div",
-    { class: "voice-page coach-mode" },
-    h(
-      "section",
-      { class: "voice-stage", "aria-label": "Coaching session" },
-      h("div", { class: "voice-top" }, h("div", { class: "title" }, sess.title), h("a", { class: "btn small ghost", href: "#/progress" }, "Progress")),
-      stepper,
-      h("div", { class: "orb-wrap" }, canvas, h("div", { class: "state-line" }, stateEl, subEl, stopTalkBtn)),
-      turnBox,
-      caption,
-      metricsEl,
-      h("div", { class: "controls" }, muteBtn, micBtn, voiceBtn),
-      h("div", { class: "composer stage-composer" }, input, h("button", { class: "btn primary icon-btn", "aria-label": "Send", onclick: sendText }, icon("send"))),
-      h("p", { class: "tiny mode-hint" }, "Speak to practise with voice, or type for text replies."),
-      controls,
-    ),
-    h(
-      "aside",
-      { class: "side-panel", "aria-label": "Lesson and transcript" },
-      lesson
-        ? h("div", { class: "lesson-box" }, h("b", {}, lesson.title), lesson.technique ? h("div", { class: "tiny" }, `Technique: ${lesson.technique}`) : null, lesson.objectives?.length ? h("ul", {}, lesson.objectives.map((o) => h("li", {}, o))) : null)
-        : h("div", { class: "lesson-box" }, h("b", {}, sess.title), h("div", { class: "tiny" }, scripted ? "Answer each question; your answers are scored together at the end." : `About ${sess.targetMinutes} minutes`)),
-      transcript,
-      sideExtras,
-    ),
+  const lessonCard = h(
+    "details",
+    { class: "lesson-card", open: !matchMedia("(max-width: 860px)").matches },
+    h("summary", {}, h("span", { class: "lc-ic", "aria-hidden": "true" }, icon("cap")), h("span", { class: "lc-t" }, h("b", {}, lesson ? lesson.title : sess.title), h("span", { class: "tiny" }, lesson ? (lesson.technique ? `Technique: ${lesson.technique}` : "Lesson") : scripted ? "Answer each question; your answers are scored together at the end." : `About ${sess.targetMinutes} minutes`)), icon("chevronDown")),
+    lesson?.objectives?.length ? h("div", { class: "lc-body" }, h("div", { class: "tiny" }, "Objectives"), h("ul", {}, lesson.objectives.map((ob) => h("li", {}, ob)))) : null,
   );
+
+  chat = createChat({
+    context: "coach",
+    loop,
+    store,
+    title: sess.title,
+    subtitle: "",
+    assistantName: "Neura Coach",
+    placeholder: "Type your answer…",
+    orbColors: ["#8246df", "#6f7cff"],
+    headerActions: [h("a", { class: "btn small ghost hide-sm", href: "#/progress" }, icon("progress"), h("span", {}, "Progress"))],
+    top: [stepper],
+    feedTop: [lessonCard],
+    dockAbove: [turnBox, controls],
+    meta: [metricsEl],
+    onSend: (text) => loop.send(text, { mode: "text" }),
+    startVoice: async () => {
+      if (!voiceReady) return toast("Voice isn't configured yet — please type for now.", "bad");
+      if (!voiceOut) toggleSpeaker(); // talking by voice turns the coach's voice on
+      try {
+        await loop.startHandsFree();
+      } catch (err) {
+        toast(err.name === "NotAllowedError" ? "Microphone permission was blocked. Allow it in your browser settings, or type instead." : err.message, "bad");
+      }
+    },
+    getVoiceOut: () => voiceOut,
+    toggleSpeaker,
+  });
+  onLeave(() => {
+    loop.stopHandsFree();
+    chat.destroy();
+  });
+  for (const m of sess.messages) addMessage(m.role, m.content, { time: m.created_at ?? false });
+  requestAnimationFrame(() => chat.scrollToEnd(true));
+  const content = chat.el;
 
   renderStepper();
   if (sess.awaitingExercise) setTurn(true);

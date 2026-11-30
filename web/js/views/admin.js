@@ -23,7 +23,7 @@ export async function render({ params, store }) {
   const views = { overview, users, usage, voices, models, limits, prompts, security, health };
   queueMicrotask(async () => {
     try {
-      clear(body).append(...[].concat(await views[tab]({ isSuper, store })));
+      clear(body).append(...[].concat(await views[tab]({ isSuper, store })).filter((x) => x != null));
     } catch (err) {
       clear(body).append(h("div", { class: "notice bad" }, err.message));
     }
