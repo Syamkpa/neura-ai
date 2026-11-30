@@ -3,7 +3,7 @@
 // the cached copy is only used when the phone is offline, so updates never get "stuck".
 // API calls (Cloudflare Worker) and Google sign-in are never cached.
 
-const CACHE = "neura-shell-v3";
+const CACHE = "neura-shell-v4";
 const SHELL = [
   "./",
   "index.html",
@@ -48,8 +48,11 @@ self.addEventListener("fetch", (event) => {
   if (url.origin !== self.location.origin) return; // API, Google, fonts: straight to the network
   if (!url.pathname.startsWith(new URL("./", self.registration.scope).pathname)) return;
 
+  // Always check GitHub Pages for a newer copy (cheap "not modified" answer when nothing changed),
+  // so a new design or fix shows on the next open instead of after the browser's 10-minute cache.
+  const fresh = req.mode === "navigate" ? req : new Request(req, { cache: "no-cache" });
   event.respondWith(
-    fetch(req)
+    fetch(fresh)
       .then((res) => {
         if (res.ok && res.type === "basic") {
           const copy = res.clone();
