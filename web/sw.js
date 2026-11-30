@@ -3,7 +3,7 @@
 // the cached copy is only used when the phone is offline, so updates never get "stuck".
 // API calls (Cloudflare Worker) and Google sign-in are never cached.
 
-const CACHE = "neura-shell-v2";
+const CACHE = "neura-shell-v3";
 const SHELL = [
   "./",
   "index.html",
@@ -13,6 +13,7 @@ const SHELL = [
   "js/api.js",
   "js/ui.js",
   "js/orb.js",
+  "js/chat.js",
   "js/pwa.js",
   "js/version.js",
   "js/theme-init.js",

@@ -3,7 +3,7 @@
 // speaking → pulses with the voice output · idle → calm.
 
 export class Orb {
-  constructor(canvas, { hueA = "#6b93ff", hueB = "#ae84ff", getLevel = () => 0 } = {}) {
+  constructor(canvas, { hueA = "#6f7cff", hueB = "#8246df", getLevel = () => 0 } = {}) {
     this.canvas = canvas;
     this.ctx = canvas.getContext("2d");
     this.hueA = hueA;
@@ -48,6 +48,7 @@ export class Orb {
   frame() {
     if (!this.running) return;
     if (!this.canvas.isConnected) return this.destroy();
+    if (this.canvas.offsetParent === null) return requestAnimationFrame(this.frame); // hidden: don't draw
     this.t += this.reduced ? 0.004 : 0.016;
     const raw = Math.min(1, (this.getLevel() || 0) * 9);
     const target = this.state === "listening" || this.state === "hearing" || this.state === "speaking" ? raw : this.state === "thinking" || this.state === "transcribing" ? 0.25 : 0.06;
@@ -115,16 +116,86 @@ function hexA(hex, a) {
   return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${Math.max(0, Math.min(1, a)).toFixed(3)})`;
 }
 
+/**
+ * Compact waveform: bars driven by the real microphone / voice level (getLevel), so it only moves when there is sound.
+ */
+export class Wave {
+  constructor(canvas, { getLevel = () => 0, bars = 22, color = null } = {}) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext("2d");
+    this.getLevel = getLevel;
+    this.bars = bars;
+    this.color = color;
+    this.hist = new Array(bars).fill(0);
+    this.reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    this.running = true;
+    this.tick = 0;
+    this.frame = this.frame.bind(this);
+    requestAnimationFrame(this.frame);
+  }
+  destroy() {
+    this.running = false;
+  }
+  frame() {
+    if (!this.running) return;
+    if (!this.canvas.isConnected) return this.destroy();
+    requestAnimationFrame(this.frame);
+    if (this.canvas.offsetParent === null) return; // hidden: skip drawing
+    this.tick++;
+    if (this.reduced && this.tick % 6) return;
+    const r = this.canvas.getBoundingClientRect();
+    const dpr = Math.min(2, devicePixelRatio || 1);
+    if (this.canvas.width !== Math.round(r.width * dpr)) {
+      this.canvas.width = Math.round(r.width * dpr);
+      this.canvas.height = Math.round(r.height * dpr);
+    }
+    const { ctx } = this;
+    const w = this.canvas.width;
+    const hgt = this.canvas.height;
+    const lvl = Math.min(1, (this.getLevel() || 0) * 7);
+    if (this.tick % 3 === 0) {
+      this.hist.shift();
+      this.hist.push(lvl);
+    }
+    ctx.clearRect(0, 0, w, hgt);
+    const css = getComputedStyle(this.canvas);
+    const c1 = this.color ?? (css.getPropertyValue("--wave-a").trim() || "#6052df");
+    const c2 = css.getPropertyValue("--wave-b").trim() || "#8246df";
+    const grad = ctx.createLinearGradient(0, 0, w, 0);
+    grad.addColorStop(0, c1);
+    grad.addColorStop(1, c2);
+    ctx.fillStyle = grad;
+    const n = this.bars;
+    const gap = w / n;
+    const bw = Math.max(2 * dpr, gap * 0.42);
+    for (let i = 0; i < n; i++) {
+      // symmetric shape: recent level in the middle, older towards the edges
+      const k = Math.abs(i - (n - 1) / 2) / ((n - 1) / 2);
+      const v = this.hist[Math.round((1 - k) * (n - 1))] ?? 0;
+      const bh = Math.max(bw, hgt * (0.12 + 0.88 * v * (1 - k * 0.45)));
+      const x = i * gap + (gap - bw) / 2;
+      const y = (hgt - bh) / 2;
+      ctx.beginPath();
+      ctx.roundRect ? ctx.roundRect(x, y, bw, bh, bw / 2) : ctx.rect(x, y, bw, bh);
+      ctx.fill();
+    }
+  }
+}
+
 export function stateLabel(state, context) {
   return (
     {
-      idle: context === "coach" ? "Ready when you are" : "Tap the microphone to talk",
-      listening: "Listening",
+      idle: context === "coach" ? "Ready when you are" : "Ready to talk",
+      connecting: "Connecting…",
+      listening: "Listening…",
       hearing: "Hearing you",
-      transcribing: "Understanding",
+      transcribing: "Processing",
       thinking: "Thinking",
       speaking: context === "coach" ? "Coach is speaking" : "Neura is speaking",
       replying: "Replying",
+      muted: "Microphone muted",
+      offline: "Reconnecting…",
+      failed: "Connection failed",
     }[state] ?? state
   );
 }

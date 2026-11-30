@@ -1,6 +1,6 @@
 // Neura AI web app — router, app shell and sign-in.
 import { api, session, setUnauthorizedHandler, API_BASE, ApiError } from "./api.js";
-import { h, clear, icon, toast } from "./ui.js";
+import { h, clear, icon, toast, fmtDateTime } from "./ui.js";
 import { Orb } from "./orb.js";
 import { canInstall, promptInstall } from "./pwa.js";
 
@@ -27,6 +27,20 @@ export function applyTheme(theme) {
   }
 }
 
+// "System" theme follows the device live.
+matchMedia("(prefers-color-scheme: light)").addEventListener?.("change", () => {
+  let t = "system";
+  try {
+    t = localStorage.getItem("neura.theme") || "system";
+  } catch {
+    /* ignore */
+  }
+  if (t === "system") {
+    applyTheme("system");
+    dispatchEvent(new Event("neura:theme"));
+  }
+});
+
 setUnauthorizedHandler((message) => {
   session.clear();
   store.me = null;
@@ -44,77 +58,202 @@ export async function loadMe() {
 
 const isAdmin = () => ["super_admin", "admin"].includes(store.me?.user.role);
 
-function shell(active, content, { full = false } = {}) {
-  const u = store.me.user;
-  const link = (href, key, label, ic, extra = "") =>
-    h("a", { href, "aria-current": active === key ? "page" : null, class: extra }, icon(ic), h("span", {}, label));
-  const nav = h(
-    "nav",
-    { class: "nav", "aria-label": "Main" },
-    link("#/", "home", "Home", "home"),
-    u.companionEnabled ? link("#/companion", "companion", "Companion", "companion") : null,
-    u.coachEnabled ? link("#/coach", "coach", "Coach", "coach") : null,
-    link("#/history", "history", "History", "history", "hide-sm"),
-    u.coachEnabled ? link("#/progress", "progress", "My progress", "progress") : null,
-    link("#/settings", "settings", "Settings", "settings", "hide-phone"),
-    link("#/profile", "profile", "Profile", "user", "hide-sm"),
-    isAdmin() ? link("#/admin", "admin", "Administration", "shield", "hide-sm") : null,
-    link("#/about", "about", "About", "info", "hide-sm"),
-    // Phones: the bottom bar has room for 5 items, so the rest live behind "More".
-    h("button", { class: `more-btn${["history", "settings", "profile", "admin", "about"].includes(active) ? " current" : ""}`, type: "button", "aria-haspopup": "dialog", "aria-expanded": "false", onclick: (e) => openMoreSheet(e.currentTarget) }, icon("more"), h("span", {}, "More")),
-  );
-  const rail = h(
-    "aside",
-    { class: "rail" },
-    h("a", { class: "wordmark", href: "#/" }, h("span", { class: "dot", "aria-hidden": "true" }), "Neura AI"),
-    nav,
-    h("div", { class: "spacer" }),
-    h("button", { class: "btn ghost small", onclick: signOut, style: { justifyContent: "flex-start" } }, icon("logout"), "Sign out"),
-    h("div", { class: "credit" }, "Developed by Syam"),
-  );
-  const main = h("main", { class: "main", id: "main" }, h("div", { class: full ? "page full" : "page" }, content));
-  return h("div", { class: "shell" }, rail, main);
+/* ───────────── App shell: collapsible sidebar (computers) / drawer (phones) ───────────── */
+
+const recent = { list: null, loading: null };
+
+/** Recent Companion conversations for the sidebar (cached; refreshed on each page change). */
+export function refreshRecent() {
+  if (!store.me?.user.companionEnabled) return Promise.resolve([]);
+  recent.loading ??= api("/api/companion/conversations")
+    .then((l) => (recent.list = l))
+    .catch(() => recent.list ?? [])
+    .finally(() => (recent.loading = null));
+  return recent.loading;
 }
 
-/** Bottom sheet for phones: History, Settings, Profile, Administration, Install app, Sign out. */
-function openMoreSheet(trigger) {
-  const u = store.me.user;
-  trigger?.setAttribute("aria-expanded", "true");
-  const close = () => {
-    backdrop.remove();
-    removeEventListener("keydown", onKey);
-    removeEventListener("hashchange", close);
-    trigger?.setAttribute("aria-expanded", "false");
-    trigger?.focus();
+function sidebarCollapsed() {
+  try {
+    return localStorage.getItem("neura.sidebar") === "collapsed";
+  } catch {
+    return false;
+  }
+}
+
+export function toggleTheme() {
+  const dark = document.documentElement.dataset.theme !== "light";
+  const theme = dark ? "light" : "dark";
+  applyTheme(theme);
+  if (store.me) {
+    store.me.prefs.theme = theme;
+    api("/api/me/prefs", { method: "PUT", body: { theme } }).catch(() => {});
+  }
+  dispatchEvent(new Event("neura:theme"));
+}
+
+/** Small icon button that flips light/dark (Settings still offers System). */
+export function themeButton(extraClass = "") {
+  const btn = h("button", { class: `icon-btn btn ghost theme-btn ${extraClass}`, type: "button", onclick: toggleTheme });
+  const paint = () => {
+    const dark = document.documentElement.dataset.theme !== "light";
+    btn.replaceChildren(icon(dark ? "sun" : "moon"));
+    btn.setAttribute("aria-label", dark ? "Switch to light mode" : "Switch to dark mode");
+    btn.dataset.tip = dark ? "Light mode" : "Dark mode";
   };
-  const onKey = (e) => e.key === "Escape" && close();
-  const item = (href, ic, label) => h("a", { href, onclick: close }, icon(ic), label);
-  const install = canInstall()
-    ? h("button", { class: "item", type: "button", onclick: async () => {
-        const r = await promptInstall();
-        close();
-        if (r === "ios") navigate("#/install");
-      } }, icon("install"), "Install Neura app")
+  paint();
+  addEventListener("neura:theme", paint);
+  onLeave(() => removeEventListener("neura:theme", paint));
+  return btn;
+}
+
+function shell(active, content, { full = false } = {}) {
+  const u = store.me.user;
+  const shellEl = h("div", { class: `shell${sidebarCollapsed() ? " collapsed" : ""}` });
+  const link = (href, key, label, ic, cls = "") =>
+    h("a", { href, class: `nav-item ${cls}`, "aria-current": active === key ? "page" : null, "data-tip": label }, icon(ic), h("span", { class: "lbl" }, label));
+
+  const closeDrawer = () => shellEl.classList.remove("drawer-open");
+  const openDrawer = () => {
+    shellEl.classList.add("drawer-open");
+    sidebar.querySelector("a, button")?.focus();
+  };
+
+  // Recent conversations (Companion) with search and delete.
+  const recentList = h("div", { class: "recent-list" });
+  const search = h("input", { type: "search", class: "recent-search", placeholder: "Search conversations", "aria-label": "Search conversations", hidden: true });
+  const paintRecent = () => {
+    const list = recent.list ?? [];
+    const q = search.value.trim().toLowerCase();
+    const shown = (q ? list.filter((c) => (c.title || "").toLowerCase().includes(q)) : list).slice(0, q ? 30 : 8);
+    const currentId = location.hash.match(/^#\/companion\/([\w-]+)/)?.[1];
+    recentList.replaceChildren(
+      ...(shown.length
+        ? shown.map((c) =>
+            h("div", { class: `recent-item${c.id === currentId ? " current" : ""}` },
+              h("a", { href: `#/companion/${c.id}`, title: c.title }, icon("chat"), h("span", { class: "rt" }, h("span", { class: "t" }, c.title || "Conversation"), h("span", { class: "d" }, fmtDateTime(c.updated_at)))),
+              h("button", { class: "recent-del", type: "button", "aria-label": `Delete “${c.title}”`, title: "Delete conversation", onclick: async () => {
+                if (!confirm("Delete this conversation?")) return;
+                try {
+                  await api(`/api/companion/conversations/${c.id}`, { method: "DELETE" });
+                  recent.list = (recent.list ?? []).filter((x) => x.id !== c.id);
+                  paintRecent();
+                  toast("Conversation deleted");
+                  if (c.id === currentId) navigate("#/companion");
+                } catch (err) {
+                  toast(err.message, "bad");
+                }
+              } }, icon("trash")),
+            ),
+          )
+        : [h("p", { class: "recent-empty" }, recent.list == null ? "Loading…" : q ? "No matching conversations." : "No conversations yet.")]),
+    );
+  };
+  search.addEventListener("input", paintRecent);
+  const recentBox = u.companionEnabled
+    ? h("section", { class: "recent", "aria-label": "Recent conversations" },
+        h("div", { class: "recent-head" }, h("span", {}, "Recent conversations"), h("button", { class: "recent-search-btn", type: "button", "aria-label": "Search conversations", onclick: () => {
+          search.hidden = !search.hidden;
+          if (!search.hidden) search.focus();
+          else {
+            search.value = "";
+            paintRecent();
+          }
+        } }, icon("search"))),
+        search,
+        recentList,
+      )
     : null;
-  const sheet = h(
-    "div",
-    { class: "more-sheet", role: "dialog", "aria-modal": "true", "aria-label": "More" },
-    h("div", { class: "grab", "aria-hidden": "true" }),
-    h("div", { class: "who" }, u.picture ? h("img", { src: u.picture, alt: "", referrerpolicy: "no-referrer" }) : null, h("div", { style: { minWidth: 0 } }, h("b", {}, u.name || "Signed in"), h("div", { class: "em" }, u.email))),
-    item("#/history", "history", "Conversation history"),
-    item("#/settings", "settings", "Settings"),
-    item("#/profile", "user", "Profile & my data"),
-    isAdmin() ? item("#/admin", "shield", "Administration") : null,
-    item("#/about", "info", "About Neura"),
-    install,
-    h("button", { class: "item danger", type: "button", onclick: () => { close(); signOut(); } }, icon("logout"), "Sign out"),
-    h("div", { class: "credit" }, "Neura AI · Developed by Syam"),
+  if (recentBox) {
+    paintRecent();
+    refreshRecent().then(paintRecent);
+    const onRecent = () => refreshRecent().then(paintRecent);
+    addEventListener("neura:recent", onRecent);
+    onLeave(() => removeEventListener("neura:recent", onRecent));
+  }
+
+  const collapseBtn = h("button", { class: "sb-collapse", type: "button", onclick: () => {
+    const c = !shellEl.classList.contains("collapsed");
+    shellEl.classList.toggle("collapsed", c);
+    collapseBtn.replaceChildren(icon(c ? "expandSide" : "collapse"));
+    collapseBtn.setAttribute("aria-label", c ? "Expand sidebar" : "Collapse sidebar");
+    collapseBtn.dataset.tip = c ? "Expand" : "Collapse";
+    try {
+      localStorage.setItem("neura.sidebar", c ? "collapsed" : "open");
+    } catch {
+      /* ignore */
+    }
+    dispatchEvent(new Event("resize"));
+  } }, icon(sidebarCollapsed() ? "expandSide" : "collapse"));
+  collapseBtn.setAttribute("aria-label", sidebarCollapsed() ? "Expand sidebar" : "Collapse sidebar");
+  collapseBtn.dataset.tip = sidebarCollapsed() ? "Expand" : "Collapse";
+
+  const install = canInstall()
+    ? h("button", { class: "nav-item install-item", type: "button", "data-tip": "Install app", onclick: async () => {
+        const r = await promptInstall();
+        if (r === "ios") navigate("#/install");
+      } }, icon("install"), h("span", { class: "lbl" }, "Install Neura app"))
+    : null;
+
+  const sidebar = h(
+    "aside",
+    { class: "sidebar", id: "sidebar", "aria-label": "Navigation" },
+    h("div", { class: "sb-head" },
+      h("a", { class: "brand", href: "#/", "aria-label": "Neura AI home" }, h("span", { class: "orb-dot", "aria-hidden": "true" }), h("span", { class: "brand-txt" }, h("b", {}, "Neura AI"), h("small", {}, "Developed by Syam"))),
+      collapseBtn,
+      h("button", { class: "sb-close", type: "button", "aria-label": "Close menu", onclick: closeDrawer }, icon("close")),
+    ),
+    u.companionEnabled
+      ? h("a", { class: "btn primary sb-new", href: "#/companion", "data-tip": "New conversation", onclick: (e) => {
+          if (location.hash === "#/companion") {
+            e.preventDefault();
+            navigate("#/companion");
+          }
+        } }, icon("plus"), h("span", { class: "lbl" }, "New conversation"))
+      : null,
+    h("nav", { class: "sb-nav", "aria-label": "Main" },
+      link("#/", "home", "Home", "home"),
+      u.companionEnabled ? link("#/companion", "companion", "Neura Companion", "chat") : null,
+      u.coachEnabled ? link("#/coach", "coach", "Communication Coach", "wave") : null,
+      link("#/history", "history", "Conversation History", "history"),
+      u.coachEnabled ? link("#/progress", "progress", "My Progress", "progress") : null,
+    ),
+    recentBox,
+    h("div", { class: "sb-spacer" }),
+    h("nav", { class: "sb-nav sb-foot", "aria-label": "Account" },
+      link("#/settings", "settings", "Settings", "settings"),
+      link("#/profile", "profile", "Profile", "user"),
+      isAdmin() ? link("#/admin", "admin", "Administration", "shield") : null,
+      link("#/about", "about", "About", "info"),
+      install,
+      h("button", { class: "nav-item signout", type: "button", "data-tip": "Sign out", onclick: signOut }, icon("logout"), h("span", { class: "lbl" }, "Sign out")),
+    ),
+    h("div", { class: "sb-credit" }, "Developed by ", h("b", {}, "Syam")),
   );
-  const backdrop = h("div", { class: "sheet-backdrop", onclick: (e) => e.target === backdrop && close() }, sheet);
-  document.body.append(backdrop);
+  sidebar.addEventListener("click", (e) => {
+    if (e.target.closest("a[href]") && shellEl.classList.contains("drawer-open")) closeDrawer();
+  });
+
+  // Phones: compact header with the menu button (conversation screens have their own header).
+  const mobileBar = full
+    ? null
+    : h("header", { class: "mobile-bar" },
+        h("button", { class: "icon-btn btn ghost", type: "button", "aria-label": "Open menu", onclick: openDrawer }, icon("menu")),
+        h("a", { class: "brand", href: "#/" }, h("span", { class: "orb-dot", "aria-hidden": "true" }), h("b", {}, "Neura AI")),
+        themeButton(),
+      );
+  const scrim = h("div", { class: "scrim", "aria-hidden": "true", onclick: closeDrawer });
+  const onMenu = () => openDrawer();
+  const onKey = (e) => e.key === "Escape" && shellEl.classList.contains("drawer-open") && closeDrawer();
+  addEventListener("neura:menu", onMenu);
   addEventListener("keydown", onKey);
-  addEventListener("hashchange", close);
-  sheet.querySelector("a, button")?.focus();
+  onLeave(() => {
+    removeEventListener("neura:menu", onMenu);
+    removeEventListener("keydown", onKey);
+  });
+
+  const main = h("main", { class: "main", id: "main", tabindex: "-1" }, mobileBar, h("div", { class: full ? "page full" : "page" }, content));
+  shellEl.append(sidebar, scrim, main);
+  return shellEl;
 }
 
 export async function signOut() {
